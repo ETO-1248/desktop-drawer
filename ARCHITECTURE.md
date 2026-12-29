@@ -10,8 +10,6 @@
 
 - **RinUI（MIT）**：https://github.com/RinLit-233-shiroko/Rin-UI
 - **IconLib-RinUI（图标库参考）**：https://github.com/RinLit-233-shiroko/IconLib-RinUI
-- **Class Widgets 2（交互/架构参考）**：https://github.com/RinLit-233-shiroko/Class-Widgets-2
-- **Class Widgets 2 Plugin SDK（插件契约参考）**：https://github.com/Class-Widgets/class-widgets-sdk
 - **PySide6（Qt 官方绑定，注意协议为 LGPLv3/GPL 而非 MIT）**：https://github.com/qtproject/pyside-setup
 
 > 合规提示：主仓库采用 **MIT**；PySide6 为 LGPLv3/GPL 生态，打包分发时须在 `THIRD_PARTY_NOTICES.md` 与分发说明中核对动态链接与协议要求，不得将其误标为 MIT 依赖。
