@@ -1,6 +1,6 @@
 # DeskDrawer 落地与交接提醒（必读）
 
-> 本文件用于提醒后续开发者与 AI 工具在实现时避开已知的跨层风险。若涉及契约或架构调整，请先在 `docs/archive/` 留存备份，并同步更新 `ARCHITECTURE.md`。
+> 本文件用于提醒后续开发者与 AI 工具在实现时避开已知的跨层风险。若涉及契约或架构调整，请同步更新 `ARCHITECTURE.md` 与 `README.md`（版本历史由 Git/GitHub 维护，无需另建备份文件）。
 
 ## 1. 先锁死 UI 栈与视图桥接
 - RinUI 基于 Qt Quick (QML)，但当前骨架中的 `create_widget(parent)` / `setMinimumHeight` 偏 `QWidget` 思维。
