@@ -131,8 +131,8 @@ FluentWindow {
         return null
     }
 
-    property var activeUnsavedToast: null
-    property bool wasDirty: false
+    property string lastVisitedPage: ""
+    property bool suppressPageToast: false
 
     // 统一 Toast 提示入口：
     // - "success" -> 绿色 (Severity.Success，成功)
@@ -157,15 +157,9 @@ FluentWindow {
         })
     }
 
-    function closeUnsavedToast() {
-        if (activeUnsavedToast) {
-            activeUnsavedToast.close()
-            activeUnsavedToast = null
-        }
-    }
-
     function saveSettings() {
-        closeUnsavedToast()
+        confirmModalTimer.stop()
+        confirmDialog.close()
         if (ctrl.commitSave()) {
             showToast(
                 "success",
@@ -184,7 +178,8 @@ FluentWindow {
     }
 
     function discardDraft(silent) {
-        closeUnsavedToast()
+        confirmModalTimer.stop()
+        confirmDialog.close()
         ctrl.revertToSaved()
         refreshRows()
         if (!silent) {
@@ -199,11 +194,18 @@ FluentWindow {
 
     function requestClose() {
         if (ctrl.dirty) {
-            if (!activeUnsavedToast) {
-                floatLayer.createCustom(unsavedCloseToast)
+            if (!confirmDialog.visible && !confirmModalTimer.running) {
+                showToast(
+                    "warning",
+                    ctrl.strings["settings.unsaved.title"] || "Unsaved Changes",
+                    ctrl.strings["settings.unsaved.desc"] || "",
+                    2600
+                )
+                confirmModalTimer.restart()
             }
         } else {
-            closeUnsavedToast()
+            confirmModalTimer.stop()
+            confirmDialog.close()
             win.visible = false
         }
     }
@@ -214,7 +216,8 @@ FluentWindow {
     }
 
     function saveAndClose() {
-        closeUnsavedToast()
+        confirmModalTimer.stop()
+        confirmDialog.close()
         if (ctrl.commitSave()) {
             win.visible = false
         } else {
@@ -230,20 +233,6 @@ FluentWindow {
     Connections {
         target: ctrl
         function onCardsChanged() { win.refreshRows() }
-        function onDirtyChanged() {
-            const nowDirty = Boolean(ctrl.dirty)
-            if (win.visible && nowDirty && !win.wasDirty) {
-                win.showToast(
-                    "notice",
-                    ctrl.strings["settings.unsaved"] || "Unsaved draft",
-                    ctrl.strings["settings.general.note"] || "",
-                    2400
-                )
-            } else if (!nowDirty) {
-                win.closeUnsavedToast()
-            }
-            win.wasDirty = nowDirty
-        }
         function onFoldChanged(cardId, folded) {
             for (let i = 0; i < drawerModel.count; ++i) {
                 if (drawerModel.get(i).cardId === cardId) {
@@ -254,27 +243,67 @@ FluentWindow {
         }
     }
 
+    // 仅在存在未保存草稿且切换到其他页面时，弹一次黄色注意 Toast
+    Connections {
+        target: navigationView
+        function onPageChanged() {
+            const nextPage = String(navigationView.currentPage || "")
+            if (win.visible
+                && !win.suppressPageToast
+                && win.lastVisitedPage !== ""
+                && nextPage !== win.lastVisitedPage
+                && ctrl.dirty) {
+                win.showToast(
+                    "notice",
+                    ctrl.strings["settings.unsaved"] || "Unsaved draft",
+                    ctrl.strings["settings.general.note"] || "",
+                    2400
+                )
+            }
+            win.lastVisitedPage = nextPage
+        }
+    }
+
+    Timer {
+        id: confirmModalTimer
+        interval: 150
+        repeat: false
+        onTriggered: {
+            if (win.visible && ctrl.dirty) {
+                confirmDialog.open()
+            }
+        }
+    }
+
     Component.onCompleted: {
-        wasDirty = Boolean(ctrl.dirty)
+        lastVisitedPage = String(navigationView.currentPage || "")
         refreshRows()
     }
 
     onInitialCardIdChanged: {
         if (initialCardId !== "") {
+            suppressPageToast = true
             openDrawerDetail(initialCardId)
+            Qt.callLater(function() {
+                win.lastVisitedPage = String(navigationView.currentPage || "")
+                win.suppressPageToast = false
+            })
         }
     }
 
     onVisibleChanged: {
+        confirmModalTimer.stop()
+        confirmDialog.close()
         if (visible) {
-            closeUnsavedToast()
-            wasDirty = Boolean(ctrl.dirty)
+            suppressPageToast = true
             refreshRows()
             if (initialCardId !== "") {
                 openDrawerDetail(initialCardId)
             }
-        } else {
-            closeUnsavedToast()
+            Qt.callLater(function() {
+                win.lastVisitedPage = String(navigationView.currentPage || "")
+                win.suppressPageToast = false
+            })
         }
     }
 
@@ -292,38 +321,35 @@ FluentWindow {
         id: drawerModel
     }
 
-    // 存在未保存修改时关闭窗口的红色警告 Toast（带快捷操作按钮，不阻断操作）
-    Component {
-        id: unsavedCloseToast
+    // RinUI 原生 Windows 11 模态确认弹窗（配合关闭时的红色警告 Toast 一起出现）
+    Dialog {
+        id: confirmDialog
+        title: ctrl.strings["settings.unsaved.title"] || ""
+        modal: true
 
-        InfoBar {
-            id: unsavedBar
+        Text {
             Layout.fillWidth: true
-            isDynamic: true
-            severity: Severity.Error
-            position: Position.BottomRight
-            timeout: -1
-            closable: true
-            title: ctrl.strings["settings.unsaved.title"] || ""
+            typography: Typography.Body
+            wrapMode: Text.Wrap
+            color: Theme.currentTheme.colors.textSecondaryColor
             text: ctrl.strings["settings.unsaved.desc"] || ""
+        }
 
-            Component.onCompleted: win.activeUnsavedToast = unsavedBar
-            Component.onDestruction: {
-                if (win.activeUnsavedToast === unsavedBar)
-                    win.activeUnsavedToast = null
+        footer: DialogButtonBox {
+            Button {
+                text: ctrl.strings["settings.unsaved.saveClose"] || "Save & Close"
+                highlighted: true
+                onClicked: win.saveAndClose()
             }
-
-            customContent: [
-                Button {
-                    highlighted: true
-                    text: ctrl.strings["settings.unsaved.saveClose"] || "Save & Close"
-                    onClicked: win.saveAndClose()
-                },
-                Button {
-                    text: ctrl.strings["settings.unsaved.discard"] || "Discard"
-                    onClicked: win.discardAndClose()
-                }
-            ]
+            Button {
+                text: ctrl.strings["settings.unsaved.discard"] || "Discard"
+                onClicked: win.discardAndClose()
+            }
+            Button {
+                text: ctrl.strings["settings.unsaved.cancel"] || "Cancel"
+                flat: true
+                onClicked: confirmDialog.close()
+            }
         }
     }
 }
