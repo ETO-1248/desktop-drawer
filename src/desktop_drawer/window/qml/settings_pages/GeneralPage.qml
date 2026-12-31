@@ -4,30 +4,17 @@ import QtQuick.Layouts
 import QtQuick.Window
 import RinUI
 
+// 严格遵循 Windows 11「设置」页面排版：大标题 + 右上保存 + 分组小标题 + 紧密堆叠 SettingCard
 FluentPage {
     id: page
 
     readonly property var hostWin: Window.window
 
     title: ctrl.strings["settings.tab.general"] || ""
-    horizontalPadding: 44
-    spacing: 12
+    horizontalPadding: 36
+    spacing: 16
 
-    // 顶部操作条（与 DrawersPage / DrawerDetailPage 统一节奏）
-    Flow {
-        Layout.fillWidth: true
-        spacing: 10
-
-        Button {
-            highlighted: true
-            icon.name: "ic_fluent_save_20_regular"
-            text: (ctrl.strings["settings.save"] || "Save") + " (Ctrl+S)"
-            onClicked: {
-                if (page.hostWin)
-                    page.hostWin.saveSettings()
-            }
-        }
-
+    extraHeaderItems: [
         Button {
             visible: ctrl.dirty
             flat: true
@@ -37,15 +24,17 @@ FluentPage {
                 if (page.hostWin)
                     page.hostWin.discardDraft()
             }
+        },
+        Button {
+            highlighted: true
+            icon.name: "ic_fluent_save_20_regular"
+            text: (ctrl.strings["settings.save"] || "Save") + " (Ctrl+S)"
+            onClicked: {
+                if (page.hostWin)
+                    page.hostWin.saveSettings()
+            }
         }
-    }
-
-    Text {
-        Layout.fillWidth: true
-        typography: Typography.Caption
-        color: Theme.currentTheme.colors.textAccentColor
-        text: "data/settings.json  ·  data/layout.json"
-    }
+    ]
 
     InfoBar {
         Layout.fillWidth: true
@@ -58,7 +47,7 @@ FluentPage {
 
     Column {
         Layout.fillWidth: true
-        spacing: 6
+        spacing: 4
 
         Text {
             typography: Typography.BodyStrong

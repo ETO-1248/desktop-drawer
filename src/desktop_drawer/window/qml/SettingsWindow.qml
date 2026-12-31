@@ -3,22 +3,29 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import RinUI
 
-// 参考 Fluent Launcher 风格：RinUI 原生 FluentWindow + 紧凑折叠侧栏（展开为亚克力浮层）+ 顶栏居中搜索 + 主从导航栈
+// 标准 Windows 11 设置窗口（RinUI FluentWindow）：保留原生最小化/最大化/关闭按钮、常规左侧导航栏与主从页面栈
 FluentWindow {
     id: win
     objectName: "settingsWindow"
 
     width: 960
     height: 760
-    minimumWidth: 680
-    minimumHeight: 500
+    minimumWidth: 640
+    minimumHeight: 480
     visible: false
     title: ctrl.strings["settings.title"] || "DeskDrawer"
 
-    // 取消内层画布框，让整窗直接透出统一 Mica / Acrylic 背景；侧栏默认收起为 40px 图标轨，点击 ≡ 展开为亚克力浮层。
-    appLayerEnabled: false
-    navigationView.navExpandWidth: 256
-    navigationView.navMinimumExpandWidth: 9999
+    // 显式保留标准 Windows 窗口三键（最小化、最大化/还原、关闭）
+    minimizeVisible: true
+    maximizeVisible: true
+    closeVisible: true
+    minimizeEnabled: true
+    closeEnabled: true
+
+    // 标准 Windows 11 设置布局：左 Mica 导航栏默认展开（宽度 < 720px 时自动收起），右侧为圆角内容画布
+    appLayerEnabled: true
+    navigationView.navExpandWidth: 260
+    navigationView.navMinimumExpandWidth: 720
 
     property string initialCardId: ""
     property string selectedCardId: ""
@@ -42,55 +49,6 @@ FluentWindow {
             position: Position.Bottom
         }
     ]
-
-    // 标题栏居中搜索建议数据源（覆盖全部抽屉模块 + 全局设置）
-    readonly property var searchEntries: {
-        const list = []
-        const cards = ctrl.cards || []
-        for (let i = 0; i < cards.length; ++i) {
-            const c = cards[i]
-            const name = ctrl.strings["module." + c.id] || c.title || c.id
-            list.push({ "title": name + " (" + c.id + ")", "kind": "drawer", "id": c.id })
-        }
-        list.push({
-            "title": ctrl.strings["settings.tab.general"] || "General",
-            "kind": "general",
-            "id": "general"
-        })
-        return list
-    }
-
-    titleBarArea: AutoSuggestBox {
-        id: searchBox
-        width: Math.min(360, Math.max(200, parent.width - 140))
-        anchors.centerIn: parent
-        placeholderText: ctrl.strings["settings.search.placeholder"] || "Search..."
-        model: win.searchEntries
-        textRole: "title"
-
-        onSuggestionChosen: (suggestion) => win.openBySearch(suggestion)
-        onAccepted: win.openBySearch(searchBox.text)
-    }
-
-    function openBySearch(query) {
-        const q = (query || "").trim().toLowerCase()
-        if (!q)
-            return
-        for (let i = 0; i < searchEntries.length; ++i) {
-            const item = searchEntries[i]
-            if (item.title.toLowerCase().includes(q) || item.id.toLowerCase() === q) {
-                searchBox.userInput = false
-                searchBox.text = ""
-                searchBox.userInput = true
-                if (item.kind === "general") {
-                    navigationView.safePush(generalPageUrl, false, false)
-                } else {
-                    openDrawerDetail(item.id)
-                }
-                return
-            }
-        }
-    }
 
     function moduleIconName(id) {
         switch (id) {

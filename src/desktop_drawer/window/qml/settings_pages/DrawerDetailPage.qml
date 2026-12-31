@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import RinUI
 
-// 单个抽屉独立配置详情页（由 DrawersPage 点击卡片或卡片齿轮推入，左上角 ← 返回列表）
+// 严格遵循 Windows 11「设置」子页排版：大标题 + 右上保存 + 分组小标题 + 紧密堆叠 SettingCard（左上 ← 返回列表）
 FluentPage {
     id: page
 
@@ -47,50 +47,10 @@ FluentPage {
     }
 
     title: ctrl.strings["module." + targetCardId] || targetCardId
-    horizontalPadding: 44
-    spacing: 12
+    horizontalPadding: 36
+    spacing: 16
 
-    // 顶部快捷操作条（与主列表页保持统一风格）
-    Flow {
-        Layout.fillWidth: true
-        spacing: 10
-
-        Button {
-            highlighted: true
-            icon.name: "ic_fluent_save_20_regular"
-            text: (ctrl.strings["settings.save"] || "Save") + " (Ctrl+S)"
-            onClicked: {
-                if (page.hostWin)
-                    page.hostWin.saveSettings()
-            }
-        }
-
-        Button {
-            icon.name: page.folded
-                ? "ic_fluent_panel_right_expand_20_regular"
-                : "ic_fluent_panel_right_20_regular"
-            text: page.folded
-                ? (ctrl.strings["drawer.unfold"] || "Expand")
-                : (ctrl.strings["drawer.fold"] || "Fold")
-            onClicked: {
-                const next = !page.folded
-                page.folded = next
-                ctrl.setFolded(page.targetCardId, next)
-            }
-        }
-
-        Button {
-            icon.name: page.hidden ? "ic_fluent_eye_20_regular" : "ic_fluent_eye_off_20_regular"
-            text: page.hidden
-                ? (ctrl.strings["drawer.show"] || "Show")
-                : (ctrl.strings["drawer.hide"] || "Hide")
-            onClicked: {
-                const next = !page.hidden
-                page.hidden = next
-                ctrl.setHidden(page.targetCardId, next)
-            }
-        }
-
+    extraHeaderItems: [
         Button {
             visible: ctrl.dirty
             flat: true
@@ -101,16 +61,17 @@ FluentPage {
                     page.hostWin.discardDraft()
                 page.syncFromController()
             }
+        },
+        Button {
+            highlighted: true
+            icon.name: "ic_fluent_save_20_regular"
+            text: (ctrl.strings["settings.save"] || "Save") + " (Ctrl+S)"
+            onClicked: {
+                if (page.hostWin)
+                    page.hostWin.saveSettings()
+            }
         }
-    }
-
-    // 独立组件配置路径
-    Text {
-        Layout.fillWidth: true
-        typography: Typography.Caption
-        color: Theme.currentTheme.colors.textAccentColor
-        text: "data/modules/" + page.targetCardId + "/config.json  ·  data/layout.json"
-    }
+    ]
 
     InfoBar {
         Layout.fillWidth: true
@@ -121,10 +82,70 @@ FluentPage {
         text: ctrl.strings["settings.general.note"] || ""
     }
 
-    // 独立行为设置卡（RinUI 原生 SettingCard，每项清爽独立）
+    // 分组 1：显示与收起状态
     Column {
         Layout.fillWidth: true
-        spacing: 6
+        spacing: 4
+
+        Text {
+            typography: Typography.BodyStrong
+            text: ctrl.strings["settings.detail.stateSection"] || "State"
+            bottomPadding: 4
+        }
+
+        SettingCard {
+            width: parent.width
+            icon.name: page.folded
+                ? "ic_fluent_panel_right_expand_20_regular"
+                : "ic_fluent_panel_right_20_regular"
+            title: page.folded
+                ? (ctrl.strings["drawer.foldedBadge"] || "Folded")
+                : (ctrl.strings["drawer.fold"] || "Fold")
+            description: "data/modules/" + page.targetCardId + "/config.json"
+
+            Button {
+                text: page.folded
+                    ? (ctrl.strings["drawer.unfold"] || "Expand")
+                    : (ctrl.strings["drawer.fold"] || "Fold")
+                onClicked: {
+                    const next = !page.folded
+                    page.folded = next
+                    ctrl.setFolded(page.targetCardId, next)
+                }
+            }
+        }
+
+        SettingCard {
+            width: parent.width
+            icon.name: page.hidden ? "ic_fluent_eye_off_20_regular" : "ic_fluent_eye_20_regular"
+            title: page.hidden
+                ? (ctrl.strings["drawer.hiddenBadge"] || "Hidden")
+                : (ctrl.strings["drawer.hide"] || "Hide")
+            description: "data/layout.json"
+
+            Button {
+                text: page.hidden
+                    ? (ctrl.strings["drawer.show"] || "Show")
+                    : (ctrl.strings["drawer.hide"] || "Hide")
+                onClicked: {
+                    const next = !page.hidden
+                    page.hidden = next
+                    ctrl.setHidden(page.targetCardId, next)
+                }
+            }
+        }
+    }
+
+    // 分组 2：自动收起与手势
+    Column {
+        Layout.fillWidth: true
+        spacing: 4
+
+        Text {
+            typography: Typography.BodyStrong
+            text: ctrl.strings["settings.detail.behaviorSection"] || "Behavior"
+            bottomPadding: 4
+        }
 
         SettingCard {
             width: parent.width
