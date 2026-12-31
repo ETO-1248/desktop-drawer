@@ -234,6 +234,7 @@ Window {
                         canMoveUp: modelData.canMoveUp
                         canMoveDown: modelData.canMoveDown
                         translations: ctrl.strings
+                        bannerOverflowMode: ctrl.bannerOverflowMode
                         visible: !modelData.hidden
 
                         onFoldRequested: ctrl.setFolded(modelData.id, true)
@@ -241,6 +242,9 @@ Window {
                         onMoveRequested: (delta) => ctrl.moveBy(modelData.id, delta)
                         onConfigureRequested: ctrl.openSettings(modelData.id)
                         onHeightCommitted: (height) => ctrl.setCardHeight(modelData.id, height)
+                        onBannerOverflowModeToggleRequested: ctrl.setBannerOverflowMode(
+                            ctrl.bannerOverflowMode === "scroll" ? "wrap" : "scroll"
+                        )
                         onResizeStateChanged: (resizing) => {
                             win.cardResizing = resizing
                             if (resizing) {

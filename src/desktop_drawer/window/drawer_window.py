@@ -30,11 +30,11 @@ _LOCALES_DIR = Path(__file__).resolve().parents[1] / "locales"
 
 # (id, 中文显示名兜底, 首选高度, 最小高度, 最大高度)
 _DEFAULT_CARDS: tuple[tuple[str, str, int, int, int], ...] = (
-    ("clock", "时间日期", 126, 92, 240),
+    ("clock", "时间日期", 134, 104, 240),
     ("dday", "倒计日", 94, 76, 200),
     ("weather", "天气", 92, 76, 200),
     ("schedule", "日程/课表", 118, 92, 260),
-    ("banner", "文字/标语", 88, 68, 180),
+    ("banner", "文字/标语", 108, 76, 240),
     ("news", "资讯/公告", 108, 82, 240),
     ("launcher", "启动器", 200, 170, 300),
 )
@@ -47,6 +47,7 @@ _BEHAVIOR_LIMITS: dict[str, tuple[int, int]] = {
 _BEHAVIOR_KEYS = ("autoCollapse", "collapseDelay", "allowSwipe", "swipeThreshold", "touchDeadzone")
 _THEMES = ("auto", "light", "dark")
 _LANGUAGES = ("auto", "zh_CN", "en_US")
+_BANNER_OVERFLOW_MODES = ("wrap", "scroll")
 
 
 def _default_behavior() -> dict[str, Any]:
@@ -79,6 +80,7 @@ class DrawerUiController(QObject):
     dockChanged = Signal()
     stringsChanged = Signal()
     themeChanged = Signal()
+    bannerOverflowModeChanged = Signal()
     dirtyChanged = Signal()
     settingsRequested = Signal(str)
 
@@ -92,6 +94,7 @@ class DrawerUiController(QObject):
         self._i18n = LocaleManager(_LOCALES_DIR, language="auto")
         self._theme = "auto"
         self._dock_anchor = "bottom"
+        self._banner_overflow_mode = "wrap"
         self._layout_tombstones: dict[str, TombstoneEntry] = {}
         self._host_settings: dict[str, Any] = {}
         self._saved_snapshot: dict[str, Any] = {}
@@ -175,6 +178,11 @@ class DrawerUiController(QObject):
 
     darkTheme = Property(bool, _get_dark_theme, notify=themeChanged)
 
+    def _get_banner_overflow_mode(self) -> str:
+        return self._banner_overflow_mode
+
+    bannerOverflowMode = Property(str, _get_banner_overflow_mode, notify=bannerOverflowModeChanged)
+
     def _get_dirty(self) -> bool:
         return self._dirty
 
@@ -186,6 +194,7 @@ class DrawerUiController(QObject):
             "settings": {
                 "theme": self._theme,
                 "language": self._i18n.requested,
+                "banner_overflow_mode": self._banner_overflow_mode,
             },
             "layout": {
                 "slot_order": [card["id"] for card in self._cards],
@@ -212,6 +221,7 @@ class DrawerUiController(QObject):
         self._emit_cards()
         self.dockChanged.emit()
         self.themeChanged.emit()
+        self.bannerOverflowModeChanged.emit()
         self._refresh_dirty()
 
     # ---------- 从持久层/快照恢复 ----------
@@ -224,6 +234,8 @@ class DrawerUiController(QObject):
         self._theme = theme if theme in _THEMES else "auto"
         language = settings.get("language", "auto")
         self._i18n.set_language(language if isinstance(language, str) else "auto")
+        overflow = settings.get("banner_overflow_mode", "wrap")
+        self._banner_overflow_mode = overflow if overflow in _BANNER_OVERFLOW_MODES else "wrap"
         layout = self._host.load_layout()
         self._layout_tombstones = dict(layout.tombstones)
         self._apply_layout(layout)
@@ -276,6 +288,8 @@ class DrawerUiController(QObject):
         self._theme = theme if theme in _THEMES else "auto"
         language = settings.get("language", "auto")
         self._i18n.set_language(language if isinstance(language, str) else "auto")
+        overflow = settings.get("banner_overflow_mode", "wrap")
+        self._banner_overflow_mode = overflow if overflow in _BANNER_OVERFLOW_MODES else "wrap"
         layout_data = snapshot.get("layout", {})
         behaviors: dict[str, DrawerBehaviorConfig] = {}
         for card_id, raw in (layout_data.get("drawer_behaviors") or {}).items():
@@ -446,6 +460,16 @@ class DrawerUiController(QObject):
         self.themeChanged.emit()
         self._refresh_dirty()
 
+    @Slot(str)
+    def setBannerOverflowMode(self, mode: str) -> None:
+        """切换文字/标语卡片超出显示区域时的呈现方式（wrap=自动换行 / scroll=横向滚动）。"""
+        value = "scroll" if mode == "scroll" else "wrap"
+        if value == self._banner_overflow_mode:
+            return
+        self._banner_overflow_mode = value
+        self.bannerOverflowModeChanged.emit()
+        self._refresh_dirty()
+
     @Slot(result=bool)
     def commitSave(self) -> bool:
         """保存当前草稿：写入 layout.json / settings.json 并清除未保存标记。"""
@@ -458,6 +482,7 @@ class DrawerUiController(QObject):
             settings["schema_version"] = 1
             settings["theme"] = self._theme
             settings["language"] = self._i18n.requested
+            settings["banner_overflow_mode"] = self._banner_overflow_mode
             settings_result = self._host.save_settings(settings)
             if not settings_result.ok:
                 logger.error("settings.json 保存失败: %s", settings_result.message)

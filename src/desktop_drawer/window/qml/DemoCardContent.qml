@@ -7,6 +7,9 @@ Item {
     property string cardId: ""
     property var colors
     property var translations: ({})
+    property string bannerOverflowMode: "wrap"
+
+    signal bannerOverflowModeToggleRequested()
 
     readonly property color ink: colors ? colors.ink : "#0F172A"
     readonly property color inkMuted: colors ? colors.inkMuted : "#475569"
@@ -38,6 +41,8 @@ Item {
         t("demo.banner.2"),
         t("demo.banner.3")
     ]
+    readonly property string activeBannerMarkdown: root.bannerSlides[root.bannerIndex] || ""
+    readonly property string activeBannerSingleLine: activeBannerMarkdown.replace(/\s*\n+\s*/g, "   ")
     readonly property var scheduleItems: [
         { "time": "08:00", "title": t("demo.schedule.1.title") },
         { "time": "10:00", "title": t("demo.schedule.2.title") },
@@ -71,9 +76,10 @@ Item {
         .replace("{year}", String(now.getFullYear()))
         .replace("{monthNumber}", String(now.getMonth() + 1))
         .replace("{monthName}", monthNames[now.getMonth()])
-    readonly property string clockMain: t("demo.clock.day").replace("{day}", String(now.getDate()))
+    readonly property string clockDateWeek: t("demo.clock.day").replace("{day}", String(now.getDate()))
         + "  " + weekNames[now.getDay()]
-    readonly property string clockTime: pad2(now.getHours()) + ":" + pad2(now.getMinutes())
+    readonly property string clockHour: pad2(now.getHours())
+    readonly property string clockMinute: pad2(now.getMinutes())
 
     Timer {
         interval: 1000
@@ -83,62 +89,74 @@ Item {
     }
 
     Timer {
-        interval: 5500
+        interval: 7000
         repeat: true
         running: root.cardId === "banner" && !bannerHover.hovered
         onTriggered: root.bannerIndex = (root.bannerIndex + 1) % root.bannerSlides.length
     }
 
-    // ---------- 时间日期（双层层次 + 时间胶囊，随卡片高度自适应居中） ----------
+    // ---------- 时间日期（信息层级：最上年月 → 中间日期星期 → 最下大号时间） ----------
     Item {
+        id: clockArea
         anchors.fill: parent
-        anchors.rightMargin: 22
+        anchors.rightMargin: 24
         visible: root.cardId === "clock"
+
+        readonly property int ymSize: Math.max(11, Math.min(14, Math.round(height * 0.115)))
+        readonly property int dateSize: Math.max(15, Math.min(22, Math.round(height * 0.175)))
+        readonly property int timeSize: Math.max(32, Math.min(56, Math.round(height * 0.43)))
 
         Column {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
+            spacing: 1
 
             Text {
                 anchors.right: parent.right
                 text: root.clockYearMonth
                 color: root.inkSoft
-                font.pixelSize: 13
+                font.pixelSize: clockArea.ymSize
                 font.weight: Font.Medium
                 font.letterSpacing: 0.6
             }
 
             Text {
                 anchors.right: parent.right
-                text: root.clockMain
-                color: root.ink
-                font.pixelSize: 30
-                font.bold: true
+                text: root.clockDateWeek
+                color: root.inkMuted
+                font.pixelSize: clockArea.dateSize
+                font.weight: Font.DemiBold
+                font.letterSpacing: 0.3
             }
 
-            Item {
+            Row {
                 anchors.right: parent.right
-                width: clockTimePill.width
-                height: clockTimePill.height + 2
+                spacing: 2
 
-                Rectangle {
-                    id: clockTimePill
-                    anchors.bottom: parent.bottom
-                    height: 22
-                    width: clockTimeText.implicitWidth + 14
-                    radius: 11
-                    color: root.accentSoft
+                Text {
+                    text: root.clockHour
+                    color: root.ink
+                    font.pixelSize: clockArea.timeSize
+                    font.bold: true
+                    lineHeight: 0.96
+                }
 
-                    Text {
-                        id: clockTimeText
-                        anchors.centerIn: parent
-                        text: root.clockTime
-                        color: root.accent
-                        font.pixelSize: 13
-                        font.weight: Font.DemiBold
-                        font.family: "Consolas"
-                    }
+                Text {
+                    text: ":"
+                    color: root.accent
+                    font.pixelSize: clockArea.timeSize
+                    font.bold: true
+                    lineHeight: 0.96
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: -Math.round(clockArea.timeSize * 0.06)
+                }
+
+                Text {
+                    text: root.clockMinute
+                    color: root.ink
+                    font.pixelSize: clockArea.timeSize
+                    font.bold: true
+                    lineHeight: 0.96
                 }
             }
         }
@@ -299,7 +317,7 @@ Item {
         }
     }
 
-    // ---------- 文字 / 标语（左侧强调竖条 + 悬停暂停 + 分页点） ----------
+    // ---------- 文字 / 标语（突出大字号 Markdown，支持自动换行或横向滚动） ----------
     Item {
         id: bannerArea
         anchors.fill: parent
@@ -312,6 +330,7 @@ Item {
         }
 
         Item {
+            id: bannerContentBox
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
@@ -324,27 +343,133 @@ Item {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                anchors.topMargin: 2
-                anchors.bottomMargin: 2
+                anchors.topMargin: 4
+                anchors.bottomMargin: 4
                 width: 3
                 radius: 2
                 color: root.accent
-                opacity: 0.75
+                opacity: 0.8
             }
 
-            Text {
+            // 模式 1：自动换行（高度不足时可上下滚动阅读，不截断省略）
+            Flickable {
+                id: wrapFlick
+                visible: root.bannerOverflowMode !== "scroll"
                 anchors.left: quoteBar.right
                 anchors.leftMargin: 10
                 anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.bannerSlides[root.bannerIndex]
-                textFormat: Text.RichText
-                wrapMode: Text.Wrap
-                maximumLineCount: 2
-                elide: Text.ElideRight
-                color: root.ink
-                font.pixelSize: 12
-                lineHeight: 1.4
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                clip: true
+                contentWidth: width
+                contentHeight: Math.max(height, wrapText.implicitHeight)
+                flickableDirection: Flickable.VerticalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: contentHeight > height + 1
+
+                Text {
+                    id: wrapText
+                    width: wrapFlick.width
+                    y: wrapFlick.contentHeight > wrapFlick.height + 1
+                        ? 0
+                        : Math.max(0, (wrapFlick.height - implicitHeight) / 2)
+                    text: root.activeBannerMarkdown
+                    textFormat: Text.MarkdownText
+                    wrapMode: Text.Wrap
+                    color: root.ink
+                    linkColor: root.accent
+                    font.pixelSize: 19
+                    font.weight: Font.Medium
+                    lineHeight: 1.32
+                    onLinkActivated: (link) => Qt.openUrlExternally(link)
+                }
+            }
+
+            // 模式 2：横向滚动（超出宽度时平滑无缝跑马灯，悬停原地暂停）
+            Item {
+                id: marqueeClip
+                visible: root.bannerOverflowMode === "scroll"
+                anchors.left: quoteBar.right
+                anchors.leftMargin: 10
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                clip: true
+
+                readonly property real gap: 52
+                readonly property bool shouldScroll: marqueePrimary.implicitWidth > width + 2
+
+                onShouldScrollChanged: {
+                    if (!shouldScroll)
+                        marqueeTrack.x = 0
+                }
+
+                Connections {
+                    target: root
+                    function onBannerIndexChanged() {
+                        marqueeTrack.x = 0
+                        if (marqueeAnim.running)
+                            marqueeAnim.restart()
+                    }
+                    function onBannerOverflowModeChanged() {
+                        marqueeTrack.x = 0
+                        wrapFlick.contentY = 0
+                        if (marqueeAnim.running)
+                            marqueeAnim.restart()
+                    }
+                }
+
+                Item {
+                    id: marqueeTrack
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: marqueePrimary.implicitHeight
+                    width: marqueePrimary.implicitWidth * 2 + marqueeClip.gap
+                    x: 0
+
+                    Text {
+                        id: marqueePrimary
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.activeBannerSingleLine
+                        textFormat: Text.MarkdownText
+                        wrapMode: Text.NoWrap
+                        color: root.ink
+                        linkColor: root.accent
+                        font.pixelSize: 20
+                        font.weight: Font.Medium
+                        onLinkActivated: (link) => Qt.openUrlExternally(link)
+                    }
+
+                    Text {
+                        visible: marqueeClip.shouldScroll
+                        x: marqueePrimary.implicitWidth + marqueeClip.gap
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.activeBannerSingleLine
+                        textFormat: Text.MarkdownText
+                        wrapMode: Text.NoWrap
+                        color: root.ink
+                        linkColor: root.accent
+                        font.pixelSize: 20
+                        font.weight: Font.Medium
+                        onLinkActivated: (link) => Qt.openUrlExternally(link)
+                    }
+
+                    SequentialAnimation on x {
+                        id: marqueeAnim
+                        running: root.cardId === "banner"
+                            && root.bannerOverflowMode === "scroll"
+                            && marqueeClip.shouldScroll
+                        paused: bannerHover.hovered
+                        loops: Animation.Infinite
+
+                        PauseAnimation { duration: 1100 }
+                        NumberAnimation {
+                            from: 0
+                            to: -(marqueePrimary.implicitWidth + marqueeClip.gap)
+                            duration: Math.max(3200, Math.round((marqueePrimary.implicitWidth + marqueeClip.gap) * 22))
+                            easing.type: Easing.Linear
+                        }
+                    }
+                }
             }
         }
 
@@ -353,7 +478,7 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            height: 20
+            height: 18
 
             Row {
                 anchors.left: parent.left
@@ -366,10 +491,10 @@ Item {
                     delegate: Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: index === root.bannerIndex ? 14 : 5
-                        height: 5
-                        radius: 3
+                        height: 4
+                        radius: 2
                         color: index === root.bannerIndex ? root.accent : root.inkSoft
-                        opacity: index === root.bannerIndex ? 0.95 : 0.4
+                        opacity: index === root.bannerIndex ? 0.9 : 0.35
 
                         Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                     }
@@ -380,10 +505,41 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 5
+                opacity: bannerHover.hovered ? 1.0 : 0.45
+
+                Behavior on opacity { NumberAnimation { duration: 150 } }
 
                 Rectangle {
-                    width: 20
-                    height: 20
+                    height: 18
+                    width: modeLabel.implicitWidth + 12
+                    radius: 6
+                    color: modeMouse.containsMouse ? root.accentSoft : root.surfaceSubtle
+
+                    Behavior on color { ColorAnimation { duration: 120 } }
+
+                    Text {
+                        id: modeLabel
+                        anchors.centerIn: parent
+                        text: root.bannerOverflowMode === "scroll"
+                            ? root.t("demo.banner.mode.scroll")
+                            : root.t("demo.banner.mode.wrap")
+                        color: modeMouse.containsMouse ? root.accent : root.inkMuted
+                        font.pixelSize: 10
+                        font.weight: Font.Medium
+                    }
+
+                    MouseArea {
+                        id: modeMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.bannerOverflowModeToggleRequested()
+                    }
+                }
+
+                Rectangle {
+                    width: 18
+                    height: 18
                     radius: 6
                     color: prevMouse.containsMouse ? root.accentSoft : root.surfaceSubtle
 
@@ -394,7 +550,7 @@ Item {
                         anchors.verticalCenterOffset: -1
                         text: "‹"
                         color: prevMouse.containsMouse ? root.accent : root.inkMuted
-                        font.pixelSize: 13
+                        font.pixelSize: 12
                         font.bold: true
                     }
                     MouseArea {
@@ -407,8 +563,8 @@ Item {
                 }
 
                 Rectangle {
-                    width: 20
-                    height: 20
+                    width: 18
+                    height: 18
                     radius: 6
                     color: nextMouse.containsMouse ? root.accentSoft : root.surfaceSubtle
 
@@ -419,7 +575,7 @@ Item {
                         anchors.verticalCenterOffset: -1
                         text: "›"
                         color: nextMouse.containsMouse ? root.accent : root.inkMuted
-                        font.pixelSize: 13
+                        font.pixelSize: 12
                         font.bold: true
                     }
                     MouseArea {

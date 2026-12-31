@@ -28,6 +28,7 @@ Item {
     property bool canMoveUp: true
     property bool canMoveDown: true
     property var translations: ({})
+    property string bannerOverflowMode: "wrap"
 
     property real liveHeight: cardHeight
     property bool resizingHeight: false
@@ -43,6 +44,7 @@ Item {
     signal configureRequested()
     signal heightCommitted(int height)
     signal resizeStateChanged(bool resizing)
+    signal bannerOverflowModeToggleRequested()
 
     visible: !hiddenCard
 
@@ -204,6 +206,8 @@ Item {
             cardId: root.cardId
             colors: root.colors
             translations: root.translations
+            bannerOverflowMode: root.bannerOverflowMode
+            onBannerOverflowModeToggleRequested: root.bannerOverflowModeToggleRequested()
             z: 2
         }
 

@@ -74,6 +74,36 @@ FluentPage {
         }
     ]
 
+    // 文字/标语专属设置：超出显示区域时选择自动换行或横向滚动
+    Column {
+        visible: page.targetCardId === "banner"
+        Layout.fillWidth: true
+        spacing: 4
+
+        Text {
+            typography: Typography.BodyStrong
+            text: ctrl.strings["settings.banner.contentSection"] || "Content & display"
+            bottomPadding: 4
+        }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_text_quote_20_regular"
+            title: ctrl.strings["settings.banner.overflowTitle"] || "Overflow display mode"
+            description: ctrl.strings["settings.banner.overflowDesc"] || ""
+
+            ComboBox {
+                Layout.preferredWidth: 180
+                model: [
+                    ctrl.strings["settings.banner.overflow.wrap"] || "Auto wrap",
+                    ctrl.strings["settings.banner.overflow.scroll"] || "Horizontal scroll"
+                ]
+                currentIndex: ctrl.bannerOverflowMode === "scroll" ? 1 : 0
+                onActivated: (index) => ctrl.setBannerOverflowMode(index === 1 ? "scroll" : "wrap")
+            }
+        }
+    }
+
     // 分组 1：显示与收起状态
     Column {
         Layout.fillWidth: true
