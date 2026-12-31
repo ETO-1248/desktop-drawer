@@ -3,34 +3,61 @@ import QtQuick
 QtObject {
     id: root
 
-    // 浅色/深色令牌先备好；主题切换入口在总控窗口阶段接入。
     property bool dark: false
 
-    readonly property color cardBg: dark ? "#EB1E293B" : "#F5FFFFFF"
-    readonly property color cardBorder: dark ? "#1CFFFFFF" : "#140F172A"
-    readonly property color ink: dark ? "#F8FAFC" : "#0F172A"
-    readonly property color inkMuted: dark ? "#94A3B8" : "#64748B"
-    readonly property color inkSoft: dark ? "#64748B" : "#94A3B8"
-    readonly property color accent: dark ? "#60A5FA" : "#2563EB"
-    readonly property color accentSoft: dark ? "#3360A5FA" : "#1F2563EB"
-    readonly property color tabBg: dark ? "#E01E293B" : "#E0FFFFFF"
-    readonly property color cornerBtnBg: dark ? "#F8FAFC" : "#0F172A"
-    readonly property color cornerBtnInk: dark ? "#0F172A" : "#FFFFFF"
-    readonly property color surfaceSolid: dark ? "#1E293B" : "#FFFFFF"
-    readonly property color surfaceSubtle: dark ? "#C20F172A" : "#EBF1F5F9"
-    readonly property color tileBg: dark ? "#EB0F172A" : "#111827"
-    readonly property color tileInk: "#F8FAFC"
-    readonly property color warnBg: dark ? "#2EF59E0B" : "#24F59E0B"
-    readonly property color warnInk: dark ? "#FBBF24" : "#B45309"
-    readonly property color dangerBg: dark ? "#29F87171" : "#1FEF4444"
-    readonly property color dangerInk: dark ? "#F87171" : "#DC2626"
-    readonly property color okBg: dark ? "#2934D399" : "#1F10B981"
-    readonly property color okInk: dark ? "#34D399" : "#059669"
-    readonly property color shadowColor: dark ? "#66000000" : "#240F172A"
-    readonly property color panelBg: dark ? "#F21E293B" : "#F7FFFFFF"
-    readonly property color panelBorder: dark ? "#33FFFFFF" : "#1A0F172A"
-    readonly property color overlay: "#99000000"
+    // 卡片与浮层表面（Fluent / Mica 感柔和半透明，兼顾教学大屏远距可读性）
+    readonly property color cardBg: dark ? "#E8192231" : "#F2FFFFFF"
+    readonly property color cardBgHover: dark ? "#F01E293B" : "#FAFFFFFF"
+    readonly property color cardBorder: dark ? "#24FFFFFF" : "#160F172A"
+    readonly property color cardInnerHighlight: dark ? "#16FFFFFF" : "#99FFFFFF"
 
-    readonly property int cardRadius: 16
+    // 文本层级
+    readonly property color ink: dark ? "#F8FAFC" : "#0F172A"
+    readonly property color inkMuted: dark ? "#94A3B8" : "#475569"
+    readonly property color inkSoft: dark ? "#64748B" : "#94A3B8"
+
+    // 强调色与语义状态
+    readonly property color accent: dark ? "#60A5FA" : "#2563EB"
+    readonly property color accentSoft: dark ? "#2E60A5FA" : "#1A2563EB"
+    readonly property color accentBorder: dark ? "#6660A5FA" : "#442563EB"
+
+    // 收起态右边缘标签与右上角收起钮
+    readonly property color tabBg: dark ? "#EB1E293B" : "#EBFFFFFF"
+    readonly property color tabBgHover: dark ? "#F5273449" : "#FAFFFFFF"
+    readonly property color cornerBtnBg: dark ? "#E6F1F5F9" : "#E81E293B"
+    readonly property color cornerBtnHover: dark ? "#FFFFFFFF" : "#FF0F172A"
+    readonly property color cornerBtnInk: dark ? "#0F172A" : "#FFFFFF"
+
+    // 次级表面与控件容器
+    readonly property color surfaceSolid: dark ? "#1E293B" : "#FFFFFF"
+    readonly property color surfaceSubtle: dark ? "#CC0F172A" : "#F0F4F8FB"
+    readonly property color surfaceInset: dark ? "#990B1220" : "#CCF1F5F9"
+    readonly property color divider: dark ? "#1AFFFFFF" : "#120F172A"
+
+    // 启动器磁贴
+    readonly property color tileBg: dark ? "#F00F172A" : "#F21E293B"
+    readonly property color tileBgHover: dark ? "#FF1E293B" : "#FF0F172A"
+    readonly property color tileBorder: dark ? "#1EFFFFFF" : "#120F172A"
+    readonly property color tileInk: "#F8FAFC"
+
+    // 状态提示
+    readonly property color warnBg: dark ? "#30F59E0B" : "#20F59E0B"
+    readonly property color warnBorder: dark ? "#55FBBF24" : "#40D97706"
+    readonly property color warnInk: dark ? "#FBBF24" : "#B45309"
+    readonly property color dangerBg: dark ? "#29F87171" : "#18EF4444"
+    readonly property color dangerInk: dark ? "#F87171" : "#DC2626"
+    readonly property color okBg: dark ? "#2634D399" : "#1A10B981"
+    readonly property color okInk: dark ? "#34D399" : "#059669"
+
+    // 分层阴影（无 Qt5Compat 着色器依赖，双层柔和叠加）
+    readonly property color shadowColor: dark ? "#40000000" : "#180F172A"
+    readonly property color shadowAmbient: dark ? "#24000000" : "#0C0F172A"
+
+    // 总控大面板
+    readonly property color panelBg: dark ? "#F5151E2E" : "#FAFFFFFF"
+    readonly property color panelBorder: dark ? "#28FFFFFF" : "#1A0F172A"
+    readonly property color overlay: dark ? "#A6020617" : "#660F172A"
+
+    readonly property int cardRadius: 20
     readonly property int cardSpacing: 10
 }

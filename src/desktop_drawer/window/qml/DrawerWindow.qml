@@ -141,6 +141,7 @@ Window {
                         onConfigureRequested: ctrl.openSettings(modelData.id)
                         onHeightCommitted: (height) => ctrl.setCardHeight(modelData.id, height)
                         onResizeStateChanged: (resizing) => win.cardResizing = resizing
+                        onShapeRectChanged: Qt.callLater(win.pushShape)
                     }
                 }
             }

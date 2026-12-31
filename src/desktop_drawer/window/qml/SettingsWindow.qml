@@ -50,7 +50,7 @@ Window {
 
     function showToast(message) {
         win.toastText = message
-        toast.visible = true
+        toast.shown = true
         toastTimer.restart()
     }
 
@@ -108,42 +108,98 @@ Window {
         id: drawerModel
     }
 
+    // ---------- 外层双层柔阴影（留 6px 透明边防裁剪） ----------
+    Rectangle {
+        anchors.fill: panel
+        anchors.margins: -3
+        anchors.topMargin: 2
+        anchors.bottomMargin: -5
+        radius: panel.radius + 3
+        color: ui.shadowAmbient
+    }
+
+    Rectangle {
+        anchors.fill: panel
+        anchors.topMargin: 2
+        anchors.bottomMargin: -2
+        radius: panel.radius + 1
+        color: ui.shadowColor
+    }
+
+    // ---------- 主圆角面板 ----------
     Rectangle {
         id: panel
         anchors.fill: parent
-        radius: 24
+        anchors.margins: 6
+        radius: 22
         color: ui.panelBg
         border.color: ui.panelBorder
         border.width: 1
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 1
+            radius: Math.max(0, panel.radius - 1)
+            color: "transparent"
+            border.width: 1
+            border.color: ui.cardInnerHighlight
+        }
     }
 
     Item {
         id: layoutRoot
-        anchors.fill: parent
-        anchors.margins: 18
+        anchors.fill: panel
+        anchors.margins: 20
 
+        // ---------- 顶栏（支持空白处拖动无边框窗口） ----------
         Item {
             id: header
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 52
+            height: 54
 
-            Column {
+            MouseArea {
+                anchors.fill: parent
+                onPressed: win.startSystemMove()
+            }
+
+            Row {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
+                spacing: 12
 
-                Text {
-                    text: ctrl.strings["settings.title"] || "DeskDrawer"
-                    color: ui.ink
-                    font.pixelSize: 16
-                    font.bold: true
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 36
+                    height: 36
+                    radius: 10
+                    color: ui.accent
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "D"
+                        color: "#FFFFFF"
+                        font.pixelSize: 18
+                        font.bold: true
+                    }
                 }
-                Text {
-                    text: ctrl.strings["settings.subtitle"] || ""
-                    color: ui.inkMuted
-                    font.pixelSize: 11
+
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+
+                    Text {
+                        text: ctrl.strings["settings.title"] || "DeskDrawer"
+                        color: ui.ink
+                        font.pixelSize: 16
+                        font.bold: true
+                    }
+                    Text {
+                        text: ctrl.strings["settings.subtitle"] || ""
+                        color: ui.inkMuted
+                        font.pixelSize: 11
+                    }
                 }
             }
 
@@ -154,19 +210,37 @@ Window {
 
                 Rectangle {
                     visible: ctrl.dirty
-                    height: 22
-                    width: dirtyLabel.implicitWidth + 16
-                    radius: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 24
+                    width: dirtyRow.implicitWidth + 18
+                    radius: 12
                     color: ui.warnBg
+                    border.width: 1
+                    border.color: ui.warnBorder
 
-                    Text {
-                        id: dirtyLabel
+                    Row {
+                        id: dirtyRow
                         anchors.centerIn: parent
-                        text: ctrl.strings["settings.unsaved"] || ""
-                        color: ui.warnInk
-                        font.pixelSize: 11
+                        spacing: 6
+
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 6
+                            height: 6
+                            radius: 3
+                            color: ui.warnInk
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: ctrl.strings["settings.unsaved"] || ""
+                            color: ui.warnInk
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                        }
                     }
                 }
+
                 Button {
                     text: ctrl.strings["settings.save"] || "Save"
                     highlighted: true
@@ -183,23 +257,25 @@ Window {
         Rectangle {
             id: headerLine
             anchors.top: header.bottom
+            anchors.topMargin: 4
             anchors.left: parent.left
             anchors.right: parent.right
             height: 1
-            color: ui.cardBorder
+            color: ui.divider
         }
 
         Row {
             anchors.top: headerLine.bottom
-            anchors.topMargin: 12
+            anchors.topMargin: 14
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            spacing: 14
+            spacing: 16
 
+            // ---------- 左侧导航栏 ----------
             Rectangle {
                 id: nav
-                width: 176
+                width: 188
                 height: parent.height
                 radius: 16
                 color: ui.surfaceSubtle
@@ -207,39 +283,93 @@ Window {
                 border.width: 1
 
                 Column {
-                    anchors.fill: parent
-                    anchors.margins: 8
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.margins: 10
                     spacing: 6
 
-                    Button {
+                    Item {
                         width: parent.width
-                        text: ctrl.strings["settings.tab.drawers"] || ""
-                        highlighted: win.activeTab === "drawers"
-                        onClicked: win.activeTab = "drawers"
+                        height: navBtnDrawers.implicitHeight
+
+                        Rectangle {
+                            visible: win.activeTab === "drawers"
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 3
+                            height: 18
+                            radius: 2
+                            color: ui.accent
+                            z: 2
+                        }
+
+                        Button {
+                            id: navBtnDrawers
+                            width: parent.width
+                            text: ctrl.strings["settings.tab.drawers"] || ""
+                            highlighted: win.activeTab === "drawers"
+                            onClicked: win.activeTab = "drawers"
+                        }
                     }
-                    Button {
+
+                    Item {
                         width: parent.width
-                        text: ctrl.strings["settings.tab.general"] || ""
-                        highlighted: win.activeTab === "general"
-                        onClicked: win.activeTab = "general"
+                        height: navBtnGeneral.implicitHeight
+
+                        Rectangle {
+                            visible: win.activeTab === "general"
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 3
+                            height: 18
+                            radius: 2
+                            color: ui.accent
+                            z: 2
+                        }
+
+                        Button {
+                            id: navBtnGeneral
+                            width: parent.width
+                            text: ctrl.strings["settings.tab.general"] || ""
+                            highlighted: win.activeTab === "general"
+                            onClicked: win.activeTab = "general"
+                        }
                     }
-                    Item { width: 1; height: 8 }
+                }
+
+                // 底部持久化提示卡片
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 10
+                    height: navNoteText.implicitHeight + 20
+                    radius: 11
+                    color: ui.surfaceInset
+                    border.width: 1
+                    border.color: ui.divider
+
                     Text {
-                        width: parent.width
+                        id: navNoteText
+                        anchors.fill: parent
+                        anchors.margins: 10
                         text: ctrl.strings["settings.general.note"] || ""
-                        color: ui.inkSoft
+                        color: ui.inkMuted
                         font.pixelSize: 10
                         wrapMode: Text.Wrap
-                        lineHeight: 1.3
+                        lineHeight: 1.35
                     }
                 }
             }
 
+            // ---------- 右侧主内容区 ----------
             Item {
                 id: contentArea
-                width: parent.width - nav.width - 14
+                width: parent.width - nav.width - 16
                 height: parent.height
 
+                // ===== Tab 1：逐抽屉独立行为 =====
                 Item {
                     id: drawersPage
                     anchors.fill: parent
@@ -250,7 +380,7 @@ Window {
                         anchors.fill: parent
                         clip: true
                         contentWidth: width
-                        contentHeight: drawerColumn.height
+                        contentHeight: drawerColumn.height + 12
                         boundsBehavior: Flickable.StopAtBounds
 
                         Column {
@@ -258,13 +388,24 @@ Window {
                             width: drawerFlick.width
                             spacing: 10
 
-                            Text {
+                            Rectangle {
                                 width: parent.width
-                                text: ctrl.strings["settings.drawers.desc"] || ""
-                                color: ui.inkMuted
-                                font.pixelSize: 12
-                                wrapMode: Text.Wrap
-                                lineHeight: 1.3
+                                height: drawersDescText.implicitHeight + 20
+                                radius: 12
+                                color: ui.surfaceSubtle
+                                border.width: 1
+                                border.color: ui.divider
+
+                                Text {
+                                    id: drawersDescText
+                                    anchors.fill: parent
+                                    anchors.margins: 10
+                                    text: ctrl.strings["settings.drawers.desc"] || ""
+                                    color: ui.inkMuted
+                                    font.pixelSize: 12
+                                    wrapMode: Text.Wrap
+                                    lineHeight: 1.35
+                                }
                             }
 
                             Repeater {
@@ -272,20 +413,31 @@ Window {
 
                                 delegate: Rectangle {
                                     id: rowCard
+                                    readonly property bool isExpanded: win.expandedId === cardId
+
                                     width: drawerColumn.width
-                                    height: win.expandedId === cardId ? 50 + rowBody.height + 12 : 50
-                                    radius: 14
+                                    height: isExpanded ? 54 + bodyColumn.height + 30 : 54
+                                    radius: 15
+                                    clip: true
                                     color: ui.cardBg
                                     border.width: 1
-                                    border.color: win.expandedId === cardId ? ui.accent : ui.cardBorder
+                                    border.color: isExpanded
+                                        ? ui.accent
+                                        : (rowHeaderMouse.containsMouse ? ui.accentBorder : ui.cardBorder)
+
+                                    Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                                    Behavior on border.color { ColorAnimation { duration: 140 } }
 
                                     Item {
                                         id: rowHeader
-                                        height: 50
+                                        height: 54
                                         width: parent.width
 
                                         MouseArea {
+                                            id: rowHeaderMouse
                                             anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
                                             onClicked: win.expandedId = (win.expandedId === cardId ? "" : cardId)
                                         }
 
@@ -296,21 +448,51 @@ Window {
                                             spacing: 8
 
                                             Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: rowCard.isExpanded ? "▾" : "▸"
+                                                color: rowCard.isExpanded ? ui.accent : ui.inkSoft
+                                                font.pixelSize: 12
+                                            }
+
+                                            Rectangle {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 26
+                                                height: 20
+                                                radius: 6
+                                                color: ui.surfaceInset
+
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: "#" + (index + 1)
+                                                    color: ui.inkMuted
+                                                    font.pixelSize: 10
+                                                    font.family: "Consolas"
+                                                    font.weight: Font.DemiBold
+                                                }
+                                            }
+
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
                                                 text: ctrl.strings["module." + cardId] || cardId
                                                 color: ui.ink
                                                 font.pixelSize: 13
                                                 font.bold: true
                                             }
+
                                             Text {
-                                                text: cardId
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: cardId + "/"
                                                 color: ui.inkSoft
                                                 font.pixelSize: 11
+                                                font.family: "Consolas"
                                             }
+
                                             Rectangle {
                                                 visible: autoCollapse
-                                                height: 18
-                                                width: autoLabel.implicitWidth + 12
-                                                radius: 9
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                height: 20
+                                                width: autoLabel.implicitWidth + 14
+                                                radius: 10
                                                 color: ui.accentSoft
 
                                                 Text {
@@ -319,13 +501,14 @@ Window {
                                                     text: ctrl.strings["drawer.autoBadge"] || ""
                                                     color: ui.accent
                                                     font.pixelSize: 10
+                                                    font.weight: Font.Medium
                                                 }
                                             }
                                         }
 
                                         Row {
                                             anchors.right: parent.right
-                                            anchors.rightMargin: 10
+                                            anchors.rightMargin: 12
                                             anchors.verticalCenter: parent.verticalCenter
                                             spacing: 6
 
@@ -354,24 +537,33 @@ Window {
                                         }
                                     }
 
-                                    Item {
+                                    // 展开态内嵌行为配置卡片
+                                    Rectangle {
                                         id: rowBody
-                                        visible: win.expandedId === cardId
+                                        visible: opacity > 0.01
+                                        opacity: rowCard.isExpanded ? 1.0 : 0.0
+                                        enabled: rowCard.isExpanded
                                         anchors.top: rowHeader.bottom
-                                        x: 14
-                                        width: parent.width - 28
-                                        height: visible ? bodyColumn.height : 0
+                                        x: 12
+                                        width: parent.width - 24
+                                        height: bodyColumn.height + 16
+                                        radius: 12
+                                        color: ui.surfaceInset
+                                        border.width: 1
+                                        border.color: ui.divider
+
+                                        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
                                         Column {
                                             id: bodyColumn
-                                            x: 0
-                                            y: 0
-                                            width: parent.width
-                                            spacing: 6
+                                            x: 14
+                                            y: 8
+                                            width: parent.width - 28
+                                            spacing: 4
 
                                             Item {
                                                 width: parent.width
-                                                height: 32
+                                                height: 36
                                                 Text {
                                                     anchors.left: parent.left
                                                     anchors.verticalCenter: parent.verticalCenter
@@ -390,10 +582,13 @@ Window {
                                                 }
                                             }
 
+                                            Rectangle { width: parent.width; height: 1; color: ui.divider }
+
                                             Item {
                                                 width: parent.width
-                                                height: 32
+                                                height: 36
                                                 Text {
+                                                    id: delayTitle
                                                     anchors.left: parent.left
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     text: ctrl.strings["settings.drawers.delay"] || ""
@@ -401,10 +596,11 @@ Window {
                                                     font.pixelSize: 12
                                                 }
                                                 Slider {
-                                                    anchors.right: delayLabel.left
+                                                    anchors.left: delayTitle.right
+                                                    anchors.leftMargin: 18
+                                                    anchors.right: delayPill.left
                                                     anchors.rightMargin: 10
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    width: parent.width - 190
                                                     from: 200
                                                     to: 3000
                                                     stepSize: 100
@@ -414,21 +610,32 @@ Window {
                                                         ctrl.setBehavior(cardId, "collapseDelay", value)
                                                     }
                                                 }
-                                                Text {
-                                                    id: delayLabel
+                                                Rectangle {
+                                                    id: delayPill
                                                     anchors.right: parent.right
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    width: 62
-                                                    horizontalAlignment: Text.AlignRight
-                                                    text: collapseDelay + " ms"
-                                                    color: ui.inkMuted
-                                                    font.pixelSize: 11
+                                                    width: 66
+                                                    height: 22
+                                                    radius: 6
+                                                    color: ui.surfaceSolid
+                                                    border.width: 1
+                                                    border.color: ui.divider
+
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        text: collapseDelay + " ms"
+                                                        color: ui.inkMuted
+                                                        font.pixelSize: 11
+                                                        font.family: "Consolas"
+                                                    }
                                                 }
                                             }
 
+                                            Rectangle { width: parent.width; height: 1; color: ui.divider }
+
                                             Item {
                                                 width: parent.width
-                                                height: 32
+                                                height: 36
                                                 Text {
                                                     anchors.left: parent.left
                                                     anchors.verticalCenter: parent.verticalCenter
@@ -447,10 +654,13 @@ Window {
                                                 }
                                             }
 
+                                            Rectangle { width: parent.width; height: 1; color: ui.divider }
+
                                             Item {
                                                 width: parent.width
-                                                height: 32
+                                                height: 36
                                                 Text {
+                                                    id: thresholdTitle
                                                     anchors.left: parent.left
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     text: ctrl.strings["settings.drawers.threshold"] || ""
@@ -458,10 +668,11 @@ Window {
                                                     font.pixelSize: 12
                                                 }
                                                 Slider {
-                                                    anchors.right: thresholdLabel.left
+                                                    anchors.left: thresholdTitle.right
+                                                    anchors.leftMargin: 18
+                                                    anchors.right: thresholdPill.left
                                                     anchors.rightMargin: 10
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    width: parent.width - 190
                                                     from: 8
                                                     to: 200
                                                     stepSize: 4
@@ -471,22 +682,34 @@ Window {
                                                         ctrl.setBehavior(cardId, "swipeThreshold", value)
                                                     }
                                                 }
-                                                Text {
-                                                    id: thresholdLabel
+                                                Rectangle {
+                                                    id: thresholdPill
                                                     anchors.right: parent.right
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    width: 62
-                                                    horizontalAlignment: Text.AlignRight
-                                                    text: swipeThreshold + " px"
-                                                    color: ui.inkMuted
-                                                    font.pixelSize: 11
+                                                    width: 66
+                                                    height: 22
+                                                    radius: 6
+                                                    color: ui.surfaceSolid
+                                                    border.width: 1
+                                                    border.color: ui.divider
+
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        text: swipeThreshold + " px"
+                                                        color: ui.inkMuted
+                                                        font.pixelSize: 11
+                                                        font.family: "Consolas"
+                                                    }
                                                 }
                                             }
 
+                                            Rectangle { width: parent.width; height: 1; color: ui.divider }
+
                                             Item {
                                                 width: parent.width
-                                                height: 32
+                                                height: 36
                                                 Text {
+                                                    id: deadzoneTitle
                                                     anchors.left: parent.left
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     text: ctrl.strings["settings.drawers.deadzone"] || ""
@@ -494,10 +717,11 @@ Window {
                                                     font.pixelSize: 12
                                                 }
                                                 Slider {
-                                                    anchors.right: deadzoneLabel.left
+                                                    anchors.left: deadzoneTitle.right
+                                                    anchors.leftMargin: 18
+                                                    anchors.right: deadzonePill.left
                                                     anchors.rightMargin: 10
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    width: parent.width - 190
                                                     from: 0
                                                     to: 64
                                                     stepSize: 4
@@ -507,15 +731,24 @@ Window {
                                                         ctrl.setBehavior(cardId, "touchDeadzone", value)
                                                     }
                                                 }
-                                                Text {
-                                                    id: deadzoneLabel
+                                                Rectangle {
+                                                    id: deadzonePill
                                                     anchors.right: parent.right
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    width: 62
-                                                    horizontalAlignment: Text.AlignRight
-                                                    text: touchDeadzone + " px"
-                                                    color: ui.inkMuted
-                                                    font.pixelSize: 11
+                                                    width: 66
+                                                    height: 22
+                                                    radius: 6
+                                                    color: ui.surfaceSolid
+                                                    border.width: 1
+                                                    border.color: ui.divider
+
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        text: touchDeadzone + " px"
+                                                        color: ui.inkMuted
+                                                        font.pixelSize: 11
+                                                        font.family: "Consolas"
+                                                    }
                                                 }
                                             }
                                         }
@@ -526,117 +759,139 @@ Window {
                     }
                 }
 
+                // ===== Tab 2：全局设置 =====
                 Item {
                     id: generalPage
                     anchors.fill: parent
                     visible: win.activeTab === "general"
 
-                    Rectangle {
+                    Column {
                         width: parent.width
-                        height: generalColumn.height + 36
-                        radius: 16
-                        color: ui.cardBg
-                        border.color: ui.cardBorder
-                        border.width: 1
+                        spacing: 12
 
-                        Column {
-                            id: generalColumn
-                            x: 16
-                            y: 18
-                            width: parent.width - 32
-                            spacing: 10
+                        Rectangle {
+                            width: parent.width
+                            height: generalColumn.height + 32
+                            radius: 16
+                            color: ui.cardBg
+                            border.color: ui.cardBorder
+                            border.width: 1
+
+                            Column {
+                                id: generalColumn
+                                x: 18
+                                y: 16
+                                width: parent.width - 36
+                                spacing: 8
+
+                                Text {
+                                    text: ctrl.strings["settings.general.appearance"] || ""
+                                    color: ui.ink
+                                    font.pixelSize: 14
+                                    font.bold: true
+                                    bottomPadding: 4
+                                }
+
+                                Item {
+                                    width: parent.width
+                                    height: 44
+
+                                    Text {
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: ctrl.strings["settings.general.language"] || ""
+                                        color: ui.ink
+                                        font.pixelSize: 13
+                                    }
+                                    ComboBox {
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 240
+                                        height: 34
+                                        model: [
+                                            ctrl.strings["settings.language.auto"] || "",
+                                            ctrl.strings["settings.language.zh_CN"] || "",
+                                            ctrl.strings["settings.language.en_US"] || ""
+                                        ]
+                                        currentIndex: ["auto", "zh_CN", "en_US"].indexOf(ctrl.language)
+                                        onActivated: (index) => ctrl.setLanguage(["auto", "zh_CN", "en_US"][index])
+                                    }
+                                }
+
+                                Rectangle { width: parent.width; height: 1; color: ui.divider }
+
+                                Item {
+                                    width: parent.width
+                                    height: 44
+
+                                    Text {
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: ctrl.strings["settings.general.theme"] || ""
+                                        color: ui.ink
+                                        font.pixelSize: 13
+                                    }
+                                    ComboBox {
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 240
+                                        height: 34
+                                        model: [
+                                            ctrl.strings["settings.theme.auto"] || "",
+                                            ctrl.strings["settings.theme.light"] || "",
+                                            ctrl.strings["settings.theme.dark"] || ""
+                                        ]
+                                        currentIndex: ["auto", "light", "dark"].indexOf(ctrl.theme)
+                                        onActivated: (index) => ctrl.setTheme(["auto", "light", "dark"][index])
+                                    }
+                                }
+
+                                Rectangle { width: parent.width; height: 1; color: ui.divider }
+
+                                Item {
+                                    width: parent.width
+                                    height: 44
+
+                                    Text {
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: ctrl.strings["settings.general.dock"] || ""
+                                        color: ui.ink
+                                        font.pixelSize: 13
+                                    }
+                                    ComboBox {
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 240
+                                        height: 34
+                                        model: [
+                                            ctrl.strings["dock.top"] || "",
+                                            ctrl.strings["dock.bottom"] || ""
+                                        ]
+                                        currentIndex: ctrl.dockAnchor === "top" ? 0 : 1
+                                        onActivated: (index) => ctrl.setDockAnchor(index === 0 ? "top" : "bottom")
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: parent.width
+                            height: generalNoteText.implicitHeight + 20
+                            radius: 12
+                            color: ui.surfaceSubtle
+                            border.width: 1
+                            border.color: ui.divider
 
                             Text {
-                                text: ctrl.strings["settings.general.appearance"] || ""
-                                color: ui.ink
-                                font.pixelSize: 14
-                                font.bold: true
-                            }
-
-                            Row {
-                                width: parent.width
-                                height: 38
-                                spacing: 12
-
-                                Text {
-                                    width: 140
-                                    height: 38
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: ctrl.strings["settings.general.language"] || ""
-                                    color: ui.ink
-                                    font.pixelSize: 12
-                                }
-                                ComboBox {
-                                    width: 240
-                                    height: 34
-                                    model: [
-                                        ctrl.strings["settings.language.auto"] || "",
-                                        ctrl.strings["settings.language.zh_CN"] || "",
-                                        ctrl.strings["settings.language.en_US"] || ""
-                                    ]
-                                    currentIndex: ["auto", "zh_CN", "en_US"].indexOf(ctrl.language)
-                                    onActivated: (index) => ctrl.setLanguage(["auto", "zh_CN", "en_US"][index])
-                                }
-                            }
-
-                            Row {
-                                width: parent.width
-                                height: 38
-                                spacing: 12
-
-                                Text {
-                                    width: 140
-                                    height: 38
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: ctrl.strings["settings.general.theme"] || ""
-                                    color: ui.ink
-                                    font.pixelSize: 12
-                                }
-                                ComboBox {
-                                    width: 240
-                                    height: 34
-                                    model: [
-                                        ctrl.strings["settings.theme.auto"] || "",
-                                        ctrl.strings["settings.theme.light"] || "",
-                                        ctrl.strings["settings.theme.dark"] || ""
-                                    ]
-                                    currentIndex: ["auto", "light", "dark"].indexOf(ctrl.theme)
-                                    onActivated: (index) => ctrl.setTheme(["auto", "light", "dark"][index])
-                                }
-                            }
-
-                            Row {
-                                width: parent.width
-                                height: 38
-                                spacing: 12
-
-                                Text {
-                                    width: 140
-                                    height: 38
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: ctrl.strings["settings.general.dock"] || ""
-                                    color: ui.ink
-                                    font.pixelSize: 12
-                                }
-                                ComboBox {
-                                    width: 240
-                                    height: 34
-                                    model: [
-                                        ctrl.strings["dock.top"] || "",
-                                        ctrl.strings["dock.bottom"] || ""
-                                    ]
-                                    currentIndex: ctrl.dockAnchor === "top" ? 0 : 1
-                                    onActivated: (index) => ctrl.setDockAnchor(index === 0 ? "top" : "bottom")
-                                }
-                            }
-
-                            Text {
-                                width: parent.width
+                                id: generalNoteText
+                                anchors.fill: parent
+                                anchors.margins: 10
                                 text: ctrl.strings["settings.general.note"] || ""
-                                color: ui.inkSoft
+                                color: ui.inkMuted
                                 font.pixelSize: 11
                                 wrapMode: Text.Wrap
-                                lineHeight: 1.3
+                                lineHeight: 1.35
                             }
                         }
                     }
@@ -645,26 +900,46 @@ Window {
         }
     }
 
+    // ---------- 底部轻量提示胶囊 ----------
     Rectangle {
         id: toast
-        visible: false
+        property bool shown: false
+
+        visible: opacity > 0.01
+        opacity: shown ? 1.0 : 0.0
         z: 100
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: panel.horizontalCenter
+        anchors.bottom: panel.bottom
         anchors.bottomMargin: 22
-        height: 34
-        width: toastLabel.implicitWidth + 28
-        radius: 12
+        height: 36
+        width: toastRow.implicitWidth + 28
+        radius: 18
         color: ui.surfaceSolid
-        border.color: ui.cardBorder
+        border.color: ui.panelBorder
         border.width: 1
 
-        Text {
-            id: toastLabel
+        Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+        Row {
+            id: toastRow
             anchors.centerIn: parent
-            text: win.toastText
-            color: ui.ink
-            font.pixelSize: 12
+            spacing: 8
+
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 7
+                height: 7
+                radius: 4
+                color: ui.accent
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: win.toastText
+                color: ui.ink
+                font.pixelSize: 12
+                font.weight: Font.Medium
+            }
         }
     }
 
@@ -672,29 +947,49 @@ Window {
         id: toastTimer
         interval: 1800
         repeat: false
-        onTriggered: toast.visible = false
+        onTriggered: toast.shown = false
     }
 
+    // ---------- 未保存关闭确认弹窗 ----------
     Rectangle {
         id: confirmOverlay
         visible: win.confirmVisible
         z: 200
-        anchors.fill: parent
+        anchors.fill: panel
+        radius: panel.radius
         color: ui.overlay
 
+        // 吸收背景点击，防止穿透到下层控件
+        MouseArea {
+            anchors.fill: parent
+        }
+
         Rectangle {
-            width: 380
-            height: 190
-            radius: 18
+            anchors.centerIn: confirmBox
+            anchors.verticalCenterOffset: 4
+            width: confirmBox.width + 4
+            height: confirmBox.height + 4
+            radius: confirmBox.radius + 2
+            color: ui.shadowColor
+        }
+
+        Rectangle {
+            id: confirmBox
+            width: 400
+            height: confirmColumn.implicitHeight + 44
+            radius: 20
             color: ui.panelBg
             border.color: ui.panelBorder
             border.width: 1
             anchors.centerIn: parent
 
             Column {
-                anchors.fill: parent
-                anchors.margins: 22
-                spacing: 10
+                id: confirmColumn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: 24
+                spacing: 12
 
                 Text {
                     text: ctrl.strings["settings.unsaved.title"] || ""
@@ -708,29 +1003,31 @@ Window {
                     color: ui.inkMuted
                     font.pixelSize: 12
                     wrapMode: Text.Wrap
+                    lineHeight: 1.4
                 }
-                Item { width: 1; height: 6 }
+                Item { width: 1; height: 4 }
                 Item {
                     width: parent.width
                     height: 36
 
                     Row {
-                        anchors.centerIn: parent
-                        spacing: 10
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
 
                         Button {
-                            text: ctrl.strings["settings.unsaved.saveClose"] || ""
-                            highlighted: true
-                            onClicked: win.saveAndClose()
+                            text: ctrl.strings["settings.unsaved.cancel"] || ""
+                            flat: true
+                            onClicked: win.confirmVisible = false
                         }
                         Button {
                             text: ctrl.strings["settings.unsaved.discard"] || ""
                             onClicked: win.discardAndClose()
                         }
                         Button {
-                            text: ctrl.strings["settings.unsaved.cancel"] || ""
-                            flat: true
-                            onClicked: win.confirmVisible = false
+                            text: ctrl.strings["settings.unsaved.saveClose"] || ""
+                            highlighted: true
+                            onClicked: win.saveAndClose()
                         }
                     }
                 }
