@@ -1,0 +1,236 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Window
+import RinUI
+
+// 单个抽屉独立配置详情页（由 DrawersPage 点击卡片或卡片齿轮推入，左上角 ← 返回列表）
+FluentPage {
+    id: page
+
+    readonly property var hostWin: Window.window
+    readonly property string targetCardId: hostWin ? hostWin.selectedCardId : ""
+
+    property bool autoCollapse: false
+    property int collapseDelay: 800
+    property bool allowSwipe: true
+    property int swipeThreshold: 48
+    property int touchDeadzone: 12
+    property bool folded: false
+    property bool hidden: false
+
+    function syncFromController() {
+        if (!hostWin || !targetCardId)
+            return
+        const card = hostWin.findCardData(targetCardId)
+        if (!card)
+            return
+        autoCollapse = Boolean(card.autoCollapse)
+        collapseDelay = Number(card.collapseDelay)
+        allowSwipe = Boolean(card.allowSwipe)
+        swipeThreshold = Number(card.swipeThreshold)
+        touchDeadzone = Number(card.touchDeadzone)
+        folded = Boolean(card.folded)
+        hidden = Boolean(card.hidden)
+    }
+
+    Component.onCompleted: syncFromController()
+    onTargetCardIdChanged: syncFromController()
+
+    Connections {
+        target: ctrl
+        function onCardsChanged() { page.syncFromController() }
+        function onFoldChanged(cardId, isFolded) {
+            if (cardId === page.targetCardId)
+                page.folded = isFolded
+        }
+    }
+
+    title: ctrl.strings["module." + targetCardId] || targetCardId
+    horizontalPadding: 44
+    spacing: 12
+
+    // 顶部快捷操作条（与主列表页保持统一风格）
+    Flow {
+        Layout.fillWidth: true
+        spacing: 10
+
+        Button {
+            highlighted: true
+            icon.name: "ic_fluent_save_20_regular"
+            text: (ctrl.strings["settings.save"] || "Save") + " (Ctrl+S)"
+            onClicked: {
+                if (page.hostWin)
+                    page.hostWin.saveSettings()
+            }
+        }
+
+        Button {
+            icon.name: page.folded
+                ? "ic_fluent_panel_right_expand_20_regular"
+                : "ic_fluent_panel_right_20_regular"
+            text: page.folded
+                ? (ctrl.strings["drawer.unfold"] || "Expand")
+                : (ctrl.strings["drawer.fold"] || "Fold")
+            onClicked: {
+                const next = !page.folded
+                page.folded = next
+                ctrl.setFolded(page.targetCardId, next)
+            }
+        }
+
+        Button {
+            icon.name: page.hidden ? "ic_fluent_eye_20_regular" : "ic_fluent_eye_off_20_regular"
+            text: page.hidden
+                ? (ctrl.strings["drawer.show"] || "Show")
+                : (ctrl.strings["drawer.hide"] || "Hide")
+            onClicked: {
+                const next = !page.hidden
+                page.hidden = next
+                ctrl.setHidden(page.targetCardId, next)
+            }
+        }
+
+        Button {
+            visible: ctrl.dirty
+            flat: true
+            icon.name: "ic_fluent_arrow_reset_20_regular"
+            text: ctrl.strings["settings.unsaved.discard"] || "Discard"
+            onClicked: {
+                if (page.hostWin)
+                    page.hostWin.discardDraft()
+                page.syncFromController()
+            }
+        }
+    }
+
+    // 独立组件配置路径
+    Text {
+        Layout.fillWidth: true
+        typography: Typography.Caption
+        color: Theme.currentTheme.colors.textAccentColor
+        text: "data/modules/" + page.targetCardId + "/config.json  ·  data/layout.json"
+    }
+
+    InfoBar {
+        Layout.fillWidth: true
+        visible: ctrl.dirty
+        severity: Severity.Warning
+        closable: false
+        title: ctrl.strings["settings.unsaved"] || ""
+        text: ctrl.strings["settings.general.note"] || ""
+    }
+
+    // 独立行为设置卡（RinUI 原生 SettingCard，每项清爽独立）
+    Column {
+        Layout.fillWidth: true
+        spacing: 6
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_timer_20_regular"
+            title: ctrl.strings["settings.drawers.autoCollapse"] || ""
+
+            Switch {
+                checked: page.autoCollapse
+                checkedText: ""
+                uncheckedText: ""
+                onToggled: {
+                    page.autoCollapse = checked
+                    ctrl.setBehavior(page.targetCardId, "autoCollapse", checked)
+                }
+            }
+        }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_clock_20_regular"
+            title: ctrl.strings["settings.drawers.delay"] || ""
+
+            Slider {
+                Layout.preferredWidth: 190
+                from: 200
+                to: 3000
+                stepSize: 100
+                value: page.collapseDelay
+                onMoved: {
+                    page.collapseDelay = value
+                    ctrl.setBehavior(page.targetCardId, "collapseDelay", value)
+                }
+            }
+            Text {
+                Layout.preferredWidth: 56
+                horizontalAlignment: Text.AlignRight
+                typography: Typography.Caption
+                color: Theme.currentTheme.colors.textSecondaryColor
+                text: page.collapseDelay + " ms"
+            }
+        }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_panel_right_20_regular"
+            title: ctrl.strings["settings.drawers.allowSwipe"] || ""
+
+            Switch {
+                checked: page.allowSwipe
+                checkedText: ""
+                uncheckedText: ""
+                onToggled: {
+                    page.allowSwipe = checked
+                    ctrl.setBehavior(page.targetCardId, "allowSwipe", checked)
+                }
+            }
+        }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_arrow_sort_20_regular"
+            title: ctrl.strings["settings.drawers.threshold"] || ""
+
+            Slider {
+                Layout.preferredWidth: 190
+                from: 8
+                to: 200
+                stepSize: 4
+                value: page.swipeThreshold
+                onMoved: {
+                    page.swipeThreshold = value
+                    ctrl.setBehavior(page.targetCardId, "swipeThreshold", value)
+                }
+            }
+            Text {
+                Layout.preferredWidth: 56
+                horizontalAlignment: Text.AlignRight
+                typography: Typography.Caption
+                color: Theme.currentTheme.colors.textSecondaryColor
+                text: page.swipeThreshold + " px"
+            }
+        }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_content_view_20_regular"
+            title: ctrl.strings["settings.drawers.deadzone"] || ""
+
+            Slider {
+                Layout.preferredWidth: 190
+                from: 0
+                to: 64
+                stepSize: 4
+                value: page.touchDeadzone
+                onMoved: {
+                    page.touchDeadzone = value
+                    ctrl.setBehavior(page.targetCardId, "touchDeadzone", value)
+                }
+            }
+            Text {
+                Layout.preferredWidth: 56
+                horizontalAlignment: Text.AlignRight
+                typography: Typography.Caption
+                color: Theme.currentTheme.colors.textSecondaryColor
+                text: page.touchDeadzone + " px"
+            }
+        }
+    }
+}

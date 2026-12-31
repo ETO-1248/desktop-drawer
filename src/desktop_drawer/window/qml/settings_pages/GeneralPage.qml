@@ -10,20 +10,14 @@ FluentPage {
     readonly property var hostWin: Window.window
 
     title: ctrl.strings["settings.tab.general"] || ""
-    horizontalPadding: 36
+    horizontalPadding: 44
     spacing: 12
 
-    extraHeaderItems: [
-        Button {
-            visible: ctrl.dirty
-            flat: true
-            icon.name: "ic_fluent_arrow_reset_20_regular"
-            text: ctrl.strings["settings.unsaved.discard"] || "Discard"
-            onClicked: {
-                if (page.hostWin)
-                    page.hostWin.discardDraft()
-            }
-        },
+    // 顶部操作条（与 DrawersPage / DrawerDetailPage 统一节奏）
+    Flow {
+        Layout.fillWidth: true
+        spacing: 10
+
         Button {
             highlighted: true
             icon.name: "ic_fluent_save_20_regular"
@@ -33,7 +27,25 @@ FluentPage {
                     page.hostWin.saveSettings()
             }
         }
-    ]
+
+        Button {
+            visible: ctrl.dirty
+            flat: true
+            icon.name: "ic_fluent_arrow_reset_20_regular"
+            text: ctrl.strings["settings.unsaved.discard"] || "Discard"
+            onClicked: {
+                if (page.hostWin)
+                    page.hostWin.discardDraft()
+            }
+        }
+    }
+
+    Text {
+        Layout.fillWidth: true
+        typography: Typography.Caption
+        color: Theme.currentTheme.colors.textAccentColor
+        text: "data/settings.json  ·  data/layout.json"
+    }
 
     InfoBar {
         Layout.fillWidth: true
@@ -46,7 +58,7 @@ FluentPage {
 
     Column {
         Layout.fillWidth: true
-        spacing: 4
+        spacing: 6
 
         Text {
             typography: Typography.BodyStrong

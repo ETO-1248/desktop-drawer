@@ -3,24 +3,27 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import RinUI
 
-// 使用 RinUI 0.5.0 原生 FluentWindow + NavigationView + Dialog + FloatLayer 构建 Windows 11 风格总控窗口
+// 参考 Fluent Launcher 风格：RinUI 原生 FluentWindow + 紧凑折叠侧栏（展开为亚克力浮层）+ 顶栏居中搜索 + 主从导航栈
 FluentWindow {
     id: win
     objectName: "settingsWindow"
 
-    width: 880
-    height: 860
-    minimumWidth: 640
-    minimumHeight: 480
+    width: 960
+    height: 760
+    minimumWidth: 680
+    minimumHeight: 500
     visible: false
     title: ctrl.strings["settings.title"] || "DeskDrawer"
 
-    navigationView.navExpandWidth: 232
-    navigationView.navMinimumExpandWidth: 720
+    // 取消内层画布框，让整窗直接透出统一 Mica / Acrylic 背景；侧栏默认收起为 40px 图标轨，点击 ≡ 展开为亚克力浮层。
+    appLayerEnabled: false
+    navigationView.navExpandWidth: 256
+    navigationView.navMinimumExpandWidth: 9999
 
     property string initialCardId: ""
-    property string expandedId: "clock"
+    property string selectedCardId: ""
     readonly property url drawersPageUrl: Qt.resolvedUrl("settings_pages/DrawersPage.qml")
+    readonly property url drawerDetailPageUrl: Qt.resolvedUrl("settings_pages/DrawerDetailPage.qml")
     readonly property url generalPageUrl: Qt.resolvedUrl("settings_pages/GeneralPage.qml")
     property alias drawerModel: drawerModel
 
@@ -40,6 +43,55 @@ FluentWindow {
         }
     ]
 
+    // 标题栏居中搜索建议数据源（覆盖全部抽屉模块 + 全局设置）
+    readonly property var searchEntries: {
+        const list = []
+        const cards = ctrl.cards || []
+        for (let i = 0; i < cards.length; ++i) {
+            const c = cards[i]
+            const name = ctrl.strings["module." + c.id] || c.title || c.id
+            list.push({ "title": name + " (" + c.id + ")", "kind": "drawer", "id": c.id })
+        }
+        list.push({
+            "title": ctrl.strings["settings.tab.general"] || "General",
+            "kind": "general",
+            "id": "general"
+        })
+        return list
+    }
+
+    titleBarArea: AutoSuggestBox {
+        id: searchBox
+        width: Math.min(360, Math.max(200, parent.width - 140))
+        anchors.centerIn: parent
+        placeholderText: ctrl.strings["settings.search.placeholder"] || "Search..."
+        model: win.searchEntries
+        textRole: "title"
+
+        onSuggestionChosen: (suggestion) => win.openBySearch(suggestion)
+        onAccepted: win.openBySearch(searchBox.text)
+    }
+
+    function openBySearch(query) {
+        const q = (query || "").trim().toLowerCase()
+        if (!q)
+            return
+        for (let i = 0; i < searchEntries.length; ++i) {
+            const item = searchEntries[i]
+            if (item.title.toLowerCase().includes(q) || item.id.toLowerCase() === q) {
+                searchBox.userInput = false
+                searchBox.text = ""
+                searchBox.userInput = true
+                if (item.kind === "general") {
+                    navigationView.safePush(generalPageUrl, false, false)
+                } else {
+                    openDrawerDetail(item.id)
+                }
+                return
+            }
+        }
+    }
+
     function moduleIconName(id) {
         switch (id) {
         case "clock": return "ic_fluent_clock_20_regular"
@@ -53,9 +105,16 @@ FluentWindow {
         }
     }
 
+    function openDrawerDetail(cardId) {
+        if (!cardId)
+            return
+        selectedCardId = cardId
+        navigationView.push(drawerDetailPageUrl)
+    }
+
     function refreshRows() {
         drawerModel.clear()
-        const cards = ctrl.cards
+        const cards = ctrl.cards || []
         for (let i = 0; i < cards.length; ++i) {
             const card = cards[i]
             drawerModel.append({
@@ -69,6 +128,15 @@ FluentWindow {
                 "hidden": card.hidden
             })
         }
+    }
+
+    function findCardData(cardId) {
+        const cards = ctrl.cards || []
+        for (let i = 0; i < cards.length; ++i) {
+            if (cards[i].id === cardId)
+                return cards[i]
+        }
+        return null
     }
 
     function saveSettings() {
@@ -124,12 +192,24 @@ FluentWindow {
         }
     }
 
+    Connections {
+        target: ctrl
+        function onCardsChanged() { win.refreshRows() }
+        function onFoldChanged(cardId, folded) {
+            for (let i = 0; i < drawerModel.count; ++i) {
+                if (drawerModel.get(i).cardId === cardId) {
+                    drawerModel.setProperty(i, "folded", folded)
+                    break
+                }
+            }
+        }
+    }
+
     Component.onCompleted: refreshRows()
 
     onInitialCardIdChanged: {
         if (initialCardId !== "") {
-            expandedId = initialCardId
-            navigationView.safePush(drawersPageUrl, false, false)
+            openDrawerDetail(initialCardId)
         }
     }
 
@@ -137,9 +217,8 @@ FluentWindow {
         if (visible) {
             confirmDialog.close()
             refreshRows()
-            expandedId = initialCardId !== "" ? initialCardId : "clock"
             if (initialCardId !== "") {
-                navigationView.safePush(drawersPageUrl, false, false)
+                openDrawerDetail(initialCardId)
             }
         }
     }
