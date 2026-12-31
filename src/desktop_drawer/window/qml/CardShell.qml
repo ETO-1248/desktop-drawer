@@ -30,6 +30,8 @@ Item {
     property bool canMoveDown: true
     property var translations: ({})
     property string bannerOverflowMode: "wrap"
+    property string contentUrl: ""
+    property var contentBridge: null
 
     property real liveHeight: cardHeight
     property bool resizingHeight: false
@@ -197,8 +199,30 @@ Item {
             }
         }
 
+        Loader {
+            id: moduleContentLoader
+            active: root.contentUrl !== ""
+            visible: active
+            anchors.fill: card
+            anchors.leftMargin: 14
+            anchors.rightMargin: 14
+            anchors.topMargin: 10
+            anchors.bottomMargin: 12
+            source: root.contentUrl
+            z: 2
+
+            onLoaded: {
+                if (item) {
+                    item.bridge = Qt.binding(function() { return root.contentBridge })
+                    item.colors = Qt.binding(function() { return root.colors })
+                    item.translations = Qt.binding(function() { return root.translations })
+                }
+            }
+        }
+
         DemoCardContent {
             id: content
+            visible: root.contentUrl === ""
             anchors.fill: card
             anchors.leftMargin: 14
             anchors.rightMargin: 14

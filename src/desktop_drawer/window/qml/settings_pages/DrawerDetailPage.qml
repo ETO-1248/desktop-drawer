@@ -11,6 +11,8 @@ FluentPage {
     readonly property var hostWin: Window.window
     property string fixedCardId: ""
     readonly property string targetCardId: fixedCardId !== "" ? fixedCardId : (hostWin ? hostWin.selectedCardId : "")
+    readonly property string moduleSettingsUrl: targetCardId ? ctrl.cardSettingsUrl(targetCardId) : ""
+    readonly property var moduleSettingsBridge: targetCardId ? ctrl.cardSettingsBridge(targetCardId) : null
 
     property bool autoCollapse: false
     property int collapseDelay: 800
@@ -74,7 +76,23 @@ FluentPage {
         }
     ]
 
-    // 文字/标语专属设置：超出显示区域时选择自动换行或横向滚动
+    // 独立模块自提供的总控设置页片段（实现 ConfigurablePlugin 的模块自动挂载到此）
+    Loader {
+        id: moduleSettingsLoader
+        Layout.fillWidth: true
+        active: page.moduleSettingsUrl !== ""
+        visible: active
+        source: page.moduleSettingsUrl
+
+        onLoaded: {
+            if (item) {
+                item.width = Qt.binding(function() { return moduleSettingsLoader.width })
+                item.bridge = Qt.binding(function() { return page.moduleSettingsBridge })
+            }
+        }
+    }
+
+    // 文字/标语专属设置（未迁入独立子包前的过渡配置）
     Column {
         visible: page.targetCardId === "banner"
         Layout.fillWidth: true

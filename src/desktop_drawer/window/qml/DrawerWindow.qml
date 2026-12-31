@@ -245,6 +245,8 @@ Window {
                         canMoveDown: modelData.canMoveDown
                         translations: ctrl.strings
                         bannerOverflowMode: ctrl.bannerOverflowMode
+                        contentUrl: ctrl.cardContentUrl(modelData.id)
+                        contentBridge: ctrl.cardContentBridge(modelData.id)
                         visible: !modelData.hidden
 
                         onFoldRequested: ctrl.setFolded(modelData.id, true)

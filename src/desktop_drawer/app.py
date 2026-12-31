@@ -35,6 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     controller.settingsRequested.connect(settings.show_for)
     app.aboutToQuit.connect(window.release)
     app.aboutToQuit.connect(settings.release)
+    app.aboutToQuit.connect(controller.dispose)
     app.aboutToQuit.connect(tray.hide)
     return app.exec()
 

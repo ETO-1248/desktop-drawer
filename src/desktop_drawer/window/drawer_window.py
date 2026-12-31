@@ -11,15 +11,18 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, QRect, Qt, Signal, Slot
+from PySide6.QtCore import Property, QObject, QRect, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QRegion
 from RinUI import RinUIWindow
 
+from desktop_drawer.contracts.plugin import DrawerView
 from desktop_drawer.contracts.storage import (
     DrawerBehaviorConfig,
     LayoutState,
     TombstoneEntry,
 )
+from desktop_drawer.host.container import PluginContainer
+from desktop_drawer.host.context import EventBus, HostContextImpl
 from desktop_drawer.host.manager import HostManager
 from desktop_drawer.utils.i18n import LocaleManager
 
@@ -92,6 +95,10 @@ class DrawerUiController(QObject):
         super().__init__(parent)
         self._host = host_manager
         self._i18n = LocaleManager(_LOCALES_DIR, language="auto")
+        self._event_bus = EventBus()
+        self._containers: dict[str, PluginContainer] = {}
+        self._content_views: dict[str, DrawerView] = {}
+        self._settings_views: dict[str, DrawerView] = {}
         self._theme = "auto"
         self._dock_anchor = "bottom"
         self._banner_overflow_mode = "wrap"
@@ -115,6 +122,7 @@ class DrawerUiController(QObject):
             )
         if self._host is not None:
             self._load_from_host()
+            self._mount_discovered_plugins()
         self._saved_snapshot = self._snapshot()
 
     # ---------- 属性 ----------
@@ -188,7 +196,62 @@ class DrawerUiController(QObject):
 
     dirty = Property(bool, _get_dirty, notify=dirtyChanged)
 
+    # ---------- 独立子包扫描与挂载 ----------
+    def _attach_bridge(self, bridge: Any) -> None:
+        if isinstance(bridge, QObject) and bridge.parent() is None:
+            bridge.setParent(self)
+        draft_signal = getattr(bridge, "draftChanged", None)
+        if draft_signal is not None and hasattr(draft_signal, "connect"):
+            try:
+                draft_signal.connect(self._refresh_dirty)
+            except Exception:
+                pass
+
+    def _mount_discovered_plugins(self) -> None:
+        if self._host is None:
+            return
+        scan = self._host.scan()
+        self._host.register_locales(self._i18n, scan)
+        for discovered in scan.plugins:
+            cid = discovered.manifest.id
+            ctx = HostContextImpl(
+                plugin_id=cid,
+                source=discovered.manifest.source,
+                roots=self._host.roots,
+                locale_manager=self._i18n,
+                event_bus=self._event_bus,
+            )
+            container = PluginContainer(plugin=discovered.plugin, context=ctx)
+            content_view = container.mount_content()
+            if not isinstance(content_view, DrawerView):
+                logger.warning("模块 %s 挂载失败，保留占位展示: %s", cid, content_view)
+                continue
+            self._containers[cid] = container
+            self._content_views[cid] = content_view
+            self._attach_bridge(content_view.bridge)
+
+            settings_view = container.create_settings_content()
+            if isinstance(settings_view, DrawerView):
+                self._settings_views[cid] = settings_view
+                if settings_view.bridge is not content_view.bridge:
+                    self._attach_bridge(settings_view.bridge)
+
+            card = self._find(cid)
+            if card is not None:
+                min_h, target_h, max_h = container.effective_height_range(card["height"])
+                card["minHeight"] = min_h
+                card["maxHeight"] = max_h
+                card["height"] = target_h
+
     # ---------- 持久化快照 ----------
+    def _module_drafts_snapshot(self) -> dict[str, dict[str, Any]]:
+        drafts: dict[str, dict[str, Any]] = {}
+        for cid, container in self._containers.items():
+            draft = container.collect_settings_draft()
+            if draft is not None:
+                drafts[cid] = draft
+        return drafts
+
     def _snapshot(self) -> dict[str, Any]:
         return {
             "settings": {
@@ -205,6 +268,7 @@ class DrawerUiController(QObject):
                     card["id"]: {key: card[key] for key in _BEHAVIOR_KEYS} for card in self._cards
                 },
             },
+            "modules": self._module_drafts_snapshot(),
         }
 
     def _refresh_dirty(self) -> None:
@@ -222,6 +286,7 @@ class DrawerUiController(QObject):
         self.dockChanged.emit()
         self.themeChanged.emit()
         self.bannerOverflowModeChanged.emit()
+        self._event_bus.emit("language_changed", {"locale": self._i18n.locale})
         self._refresh_dirty()
 
     # ---------- 从持久层/快照恢复 ----------
@@ -443,12 +508,13 @@ class DrawerUiController(QObject):
 
     @Slot(str)
     def setLanguage(self, language: str) -> None:
-        """切换界面语言（auto / zh_CN / en_US）；词条与卡片标题同步刷新。"""
+        """切换界面语言（auto / zh_CN / en_US）；词条、卡片标题与已挂载模块同步刷新。"""
         if language not in _LANGUAGES:
             return
         if self._i18n.set_language(language):
             self.stringsChanged.emit()
             self._emit_cards()
+            self._event_bus.emit("language_changed", {"locale": self._i18n.locale})
             self._refresh_dirty()
 
     @Slot(str)
@@ -458,6 +524,7 @@ class DrawerUiController(QObject):
             return
         self._theme = theme
         self.themeChanged.emit()
+        self._event_bus.emit("theme_changed", {"theme": self._theme, "dark": self.darkTheme})
         self._refresh_dirty()
 
     @Slot(str)
@@ -470,9 +537,41 @@ class DrawerUiController(QObject):
         self.bannerOverflowModeChanged.emit()
         self._refresh_dirty()
 
+    @Slot(str, result=str)
+    def cardContentUrl(self, card_id: str) -> str:
+        """返回已挂载模块的内容 QML URL；未迁移模块返回空串走占位演示。"""
+        view = self._content_views.get(card_id)
+        if view is None:
+            return ""
+        return QUrl.fromLocalFile(str(view.qml_path.resolve())).toString()
+
+    @Slot(str, result=QObject)
+    def cardContentBridge(self, card_id: str) -> QObject | None:
+        """返回已挂载模块的内容桥接对象（供 CardShell Loader 注入）。"""
+        view = self._content_views.get(card_id)
+        if view is None or not isinstance(view.bridge, QObject):
+            return None
+        return view.bridge
+
+    @Slot(str, result=str)
+    def cardSettingsUrl(self, card_id: str) -> str:
+        """返回已挂载模块的总控设置页片段 QML URL；无自提供面板时返回空串。"""
+        view = self._settings_views.get(card_id)
+        if view is None:
+            return ""
+        return QUrl.fromLocalFile(str(view.qml_path.resolve())).toString()
+
+    @Slot(str, result=QObject)
+    def cardSettingsBridge(self, card_id: str) -> QObject | None:
+        """返回已挂载模块的总控设置页桥接对象。"""
+        view = self._settings_views.get(card_id)
+        if view is None or not isinstance(view.bridge, QObject):
+            return None
+        return view.bridge
+
     @Slot(result=bool)
     def commitSave(self) -> bool:
-        """保存当前草稿：写入 layout.json / settings.json 并清除未保存标记。"""
+        """保存当前草稿：写入 layout.json、settings.json 与各模块隔离 config.json。"""
         if self._host is not None:
             layout_result = self._host.save_layout(self._build_layout())
             if not layout_result.ok:
@@ -488,10 +587,21 @@ class DrawerUiController(QObject):
                 logger.error("settings.json 保存失败: %s", settings_result.message)
                 return False
             self._host_settings = settings
+            for cid, container in self._containers.items():
+                draft = container.collect_settings_draft()
+                if draft is None:
+                    continue
+                try:
+                    container.context.save_config(draft, immediate=True)
+                    container.apply_settings(draft)
+                except Exception as exc:
+                    logger.error("模块 %s 配置保存失败: %s", cid, exc)
+                    return False
         self._saved_snapshot = self._snapshot()
         if self._dirty:
             self._dirty = False
             self.dirtyChanged.emit()
+        self._event_bus.emit("config_saved", {})
         return True
 
     @Slot()
@@ -499,8 +609,14 @@ class DrawerUiController(QObject):
         """放弃未保存草稿，恢复到最后一次成功加载/保存的状态。"""
         if self._host is not None:
             self._load_from_host()
+            for container in self._containers.values():
+                container.apply_settings(container.context.get_config())
         else:
             self._apply_snapshot(self._saved_snapshot)
+            saved_modules = self._saved_snapshot.get("modules", {})
+            for cid, container in self._containers.items():
+                if cid in saved_modules:
+                    container.apply_settings(saved_modules[cid])
         self._saved_snapshot = self._snapshot()
         if self._dirty:
             self._dirty = False
@@ -511,6 +627,14 @@ class DrawerUiController(QObject):
     def openSettings(self, card_id: str = "") -> None:
         """请求打开独立总控设置窗口，并可选定位到指定抽屉。"""
         self.settingsRequested.emit(card_id or "")
+
+    def dispose(self) -> None:
+        """退出时有序卸载并销毁所有已挂载组件容器，避免残留定时器或句柄。"""
+        for container in list(self._containers.values()):
+            container.dispose()
+        self._containers.clear()
+        self._content_views.clear()
+        self._settings_views.clear()
 
 
 class DrawerWindow(QObject):

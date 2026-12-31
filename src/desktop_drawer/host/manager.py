@@ -249,7 +249,7 @@ class HostManager:
         if not directory.is_dir():
             return
         for entry in sorted(directory.iterdir(), key=lambda item: item.name):
-            if entry.name.startswith(".") or entry.name == "__pycache__":
+            if entry.name.startswith(".") or entry.name in {"__pycache__", "__init__.py"}:
                 continue
             if entry.is_file():
                 if entry.suffix == ".py":

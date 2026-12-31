@@ -165,14 +165,14 @@ Item {
     Timer {
         interval: 1000
         repeat: true
-        running: root.cardId === "clock"
+        running: root.visible && root.cardId === "clock"
         onTriggered: root.now = new Date()
     }
 
     Timer {
         interval: 7000
         repeat: true
-        running: root.cardId === "banner" && !bannerHover.hovered
+        running: root.visible && root.cardId === "banner" && !bannerHover.hovered
         onTriggered: root.bannerIndex = (root.bannerIndex + 1) % root.bannerSlides.length
     }
 

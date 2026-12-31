@@ -11,11 +11,15 @@
 from __future__ import annotations
 
 import json
+import locale as _stdlib_locale
 import logging
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QLocale
+try:
+    from PySide6.QtCore import QLocale
+except ImportError:  # 无 Qt 依赖的纯 Python 单测环境回退标准库 locale
+    QLocale = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +94,12 @@ class LocaleManager:
 
     def _resolve_language(self, requested: str) -> str:
         if requested == "auto":
-            raw = self._system_locale or QLocale.system().name() or FALLBACK_LANGUAGE
+            detected = ""
+            if QLocale is not None:
+                detected = QLocale.system().name()
+            else:
+                detected = _stdlib_locale.getlocale()[0] or ""
+            raw = self._system_locale or detected or FALLBACK_LANGUAGE
         else:
             raw = requested
         raw = raw.replace("-", "_")
