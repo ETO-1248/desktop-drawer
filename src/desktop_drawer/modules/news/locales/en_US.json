@@ -1,0 +1,18 @@
+{
+  "news.default.1.tag": "Notice",
+  "news.default.1.text": "Routine display maintenance Friday 16:00",
+  "news.default.2.tag": "Tip",
+  "news.default.2.text": "Announcements is now a standalone module editable in Settings",
+  "news.empty": "No announcements yet. Add one in Settings.",
+  "news.settings.section": "Announcements",
+  "news.settings.maxVisible": "Max visible items",
+  "news.settings.countUnit": " items",
+  "news.settings.listTitle": "Announcement list",
+  "news.settings.add": "Add notice",
+  "news.settings.tagPlaceholder": "Tag (e.g. Notice)",
+  "news.settings.textPlaceholder": "Enter announcement text...",
+  "news.settings.level.info": "Info (Blue)",
+  "news.settings.level.success": "Tip (Green)",
+  "news.settings.level.warning": "Caution (Amber)",
+  "news.settings.level.urgent": "Urgent (Red)"
+}

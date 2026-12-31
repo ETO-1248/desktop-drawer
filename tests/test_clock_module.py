@@ -58,16 +58,17 @@ class ClockHostAndFormatterTest(unittest.TestCase):
     def test_host_scans_and_registers_clock_subpackage(self) -> None:
         scan = self.host.scan()
         self.assertEqual(scan.tombstones, {})
-        self.assertEqual([item.manifest.id for item in scan.plugins], ["clock"])
+        by_id = {item.manifest.id: item for item in scan.plugins}
+        self.assertIn("clock", by_id)
 
-        discovered = scan.plugins[0]
+        discovered = by_id["clock"]
         self.assertEqual(discovered.manifest.source, PluginSource.OFFICIAL)
         self.assertIsInstance(discovered.plugin, DrawerPlugin)
         self.assertIsInstance(discovered.plugin, ConfigurablePlugin)
 
         locales = LocaleManager(_CORE_LOCALES, language="zh_CN")
         registered = self.host.register_locales(locales, scan)
-        self.assertEqual(registered, 1)
+        self.assertGreaterEqual(registered, 1)
 
         bus = EventBus()
         ctx = HostContextImpl(

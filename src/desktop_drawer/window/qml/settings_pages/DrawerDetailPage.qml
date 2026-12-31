@@ -92,9 +92,9 @@ FluentPage {
         }
     }
 
-    // 文字/标语专属设置（未迁入独立子包前的过渡配置）
+    // 文字/标语过渡配置（仅在无独立子包挂载的纯内存演示模式下显示）
     Column {
-        visible: page.targetCardId === "banner"
+        visible: page.targetCardId === "banner" && page.moduleSettingsUrl === ""
         Layout.fillWidth: true
         spacing: 4
 

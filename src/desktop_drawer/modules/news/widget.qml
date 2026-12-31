@@ -1,0 +1,122 @@
+import QtQuick
+
+// 官方资讯/公告模块卡片视图（按级别色标显示，超高时支持纵向滑动）
+Item {
+    id: root
+
+    property var bridge: null
+    property var colors
+    property var translations: ({})
+
+    readonly property color ink: colors ? colors.ink : "#0F172A"
+    readonly property color inkSoft: colors ? colors.inkSoft : "#94A3B8"
+    readonly property color accent: colors ? colors.accent : "#2563EB"
+    readonly property color accentSoft: colors ? colors.accentSoft : "#1A2563EB"
+    readonly property color okBg: colors ? colors.okBg : "#1A10B981"
+    readonly property color okInk: colors ? colors.okInk : "#059669"
+    readonly property color warnBg: colors ? colors.warnBg : "#20F59E0B"
+    readonly property color warnInk: colors ? colors.warnInk : "#B45309"
+    readonly property color dangerBg: colors ? colors.dangerBg : "#18EF4444"
+    readonly property color dangerInk: colors ? colors.dangerInk : "#DC2626"
+
+    readonly property var newsList: bridge ? bridge.visibleItems : []
+
+    function tagBgFor(level) {
+        if (level === "success") return root.okBg
+        if (level === "warning") return root.warnBg
+        if (level === "urgent") return root.dangerBg
+        return root.accentSoft
+    }
+
+    function tagInkFor(level) {
+        if (level === "success") return root.okInk
+        if (level === "warning") return root.warnInk
+        if (level === "urgent") return root.dangerInk
+        return root.accent
+    }
+
+    function t(key, fallback) {
+        if (root.bridge && root.bridge.strings && root.bridge.strings[key] !== undefined)
+            return root.bridge.strings[key]
+        return fallback
+    }
+
+    Item {
+        anchors.fill: parent
+        anchors.rightMargin: 24
+        clip: true
+
+        Text {
+            visible: root.newsList.length === 0
+            anchors.centerIn: parent
+            text: root.t("news.empty", "No announcements")
+            color: root.inkSoft
+            font.pixelSize: 12
+        }
+
+        Flickable {
+            id: newsFlick
+            visible: root.newsList.length > 0
+            anchors.fill: parent
+            clip: true
+            contentWidth: width
+            contentHeight: Math.max(height, newsColumn.implicitHeight)
+            flickableDirection: Flickable.VerticalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: contentHeight > height + 1
+
+            Column {
+                id: newsColumn
+                width: newsFlick.width
+                y: newsFlick.contentHeight > newsFlick.height + 1
+                    ? 0
+                    : Math.max(0, (newsFlick.height - implicitHeight) / 2)
+                spacing: 8
+
+                Repeater {
+                    model: root.newsList
+
+                    delegate: Item {
+                        width: newsColumn.width
+                        height: Math.max(20, newsText.implicitHeight)
+
+                        Rectangle {
+                            id: newsTagBox
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.topMargin: 1
+                            width: Math.max(38, newsTagText.implicitWidth + 12)
+                            height: 19
+                            radius: 6
+                            color: root.tagBgFor(modelData.level)
+
+                            Text {
+                                id: newsTagText
+                                anchors.centerIn: parent
+                                text: modelData.tag
+                                color: root.tagInkFor(modelData.level)
+                                font.pixelSize: 10
+                                font.weight: Font.DemiBold
+                            }
+                        }
+
+                        Text {
+                            id: newsText
+                            anchors.left: newsTagBox.right
+                            anchors.leftMargin: 8
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                            text: modelData.text
+                            color: root.ink
+                            font.pixelSize: 12
+                            lineHeight: 1.32
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

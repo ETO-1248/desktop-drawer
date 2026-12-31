@@ -1,0 +1,18 @@
+{
+  "news.default.1.tag": "公告",
+  "news.default.1.text": "本周五 16:00 全校大屏系统例行检查",
+  "news.default.2.tag": "提示",
+  "news.default.2.text": "资讯/公告模块已独立，可在总控中自由增删编辑",
+  "news.empty": "暂无公告，可在总控中添加",
+  "news.settings.section": "资讯与公告",
+  "news.settings.maxVisible": "卡片最多显示条数",
+  "news.settings.countUnit": " 条",
+  "news.settings.listTitle": "公告列表",
+  "news.settings.add": "新增公告",
+  "news.settings.tagPlaceholder": "标签（如 公告）",
+  "news.settings.textPlaceholder": "输入公告正文内容…",
+  "news.settings.level.info": "常规（蓝）",
+  "news.settings.level.success": "提示（绿）",
+  "news.settings.level.warning": "注意（黄）",
+  "news.settings.level.urgent": "紧急（红）"
+}

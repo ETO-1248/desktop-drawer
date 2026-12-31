@@ -1,0 +1,22 @@
+{
+  "launcher.default.1": "资源管理器",
+  "launcher.default.2": "系统设置",
+  "launcher.default.3": "任务管理器",
+  "launcher.default.4": "计算器",
+  "launcher.default.5": "记事本",
+  "launcher.default.6": "画图",
+  "launcher.default.7": "用户目录",
+  "launcher.default.8": "项目主页",
+  "launcher.brokenBadge": "已失效",
+  "launcher.empty": "暂无磁贴，可在总控中添加快捷方式",
+  "launcher.settings.section": "启动器磁贴",
+  "launcher.settings.columns": "每行磁贴列数",
+  "launcher.settings.colUnit": " 列",
+  "launcher.settings.listTitle": "快捷条目列表",
+  "launcher.settings.add": "新增磁贴",
+  "launcher.settings.labelPlaceholder": "显示名称（如 记事本）",
+  "launcher.settings.targetPlaceholder": "文件路径 / .lnk / 文件夹 / https:// 网址 / 系统命令",
+  "launcher.settings.valid": "可用",
+  "launcher.settings.invalid": "目标失效",
+  "launcher.settings.newLabel": "新快捷方式"
+}

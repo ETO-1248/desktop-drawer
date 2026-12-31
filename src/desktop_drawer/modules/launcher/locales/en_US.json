@@ -1,0 +1,22 @@
+{
+  "launcher.default.1": "Explorer",
+  "launcher.default.2": "Settings",
+  "launcher.default.3": "Task Mgr",
+  "launcher.default.4": "Calculator",
+  "launcher.default.5": "Notepad",
+  "launcher.default.6": "Paint",
+  "launcher.default.7": "Home",
+  "launcher.default.8": "GitHub",
+  "launcher.brokenBadge": "Broken",
+  "launcher.empty": "No shortcuts yet. Add tiles in Settings.",
+  "launcher.settings.section": "Launcher tiles",
+  "launcher.settings.columns": "Tiles per row",
+  "launcher.settings.colUnit": " cols",
+  "launcher.settings.listTitle": "Shortcut list",
+  "launcher.settings.add": "Add tile",
+  "launcher.settings.labelPlaceholder": "Label (e.g. Notepad)",
+  "launcher.settings.targetPlaceholder": "File / .lnk / folder / https:// URL / command",
+  "launcher.settings.valid": "Valid",
+  "launcher.settings.invalid": "Broken",
+  "launcher.settings.newLabel": "New shortcut"
+}
