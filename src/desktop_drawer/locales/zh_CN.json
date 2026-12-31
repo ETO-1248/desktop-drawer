@@ -98,6 +98,7 @@
   "settings.unsaved.title": "存在未保存的修改",
   "settings.unsaved.desc": "离开总控窗口前，是否保存当前草稿？",
   "settings.unsaved.discard": "放弃修改",
+  "settings.discarded": "已放弃未保存的修改",
   "settings.unsaved.cancel": "取消",
   "settings.unsaved.saveClose": "保存并关闭",
   "drawer.foldedBadge": "已收起",

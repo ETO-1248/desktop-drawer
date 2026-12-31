@@ -74,15 +74,6 @@ FluentPage {
         }
     ]
 
-    InfoBar {
-        Layout.fillWidth: true
-        visible: ctrl.dirty
-        severity: Severity.Warning
-        closable: false
-        title: ctrl.strings["settings.unsaved"] || ""
-        text: ctrl.strings["settings.general.note"] || ""
-    }
-
     // 分组 1：显示与收起状态
     Column {
         Layout.fillWidth: true

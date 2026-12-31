@@ -36,15 +36,6 @@ FluentPage {
         }
     ]
 
-    InfoBar {
-        Layout.fillWidth: true
-        visible: ctrl.dirty
-        severity: Severity.Warning
-        closable: false
-        title: ctrl.strings["settings.unsaved"] || ""
-        text: ctrl.strings["settings.general.note"] || ""
-    }
-
     Column {
         Layout.fillWidth: true
         spacing: 4
@@ -104,12 +95,5 @@ FluentPage {
                 onActivated: (index) => ctrl.setDockAnchor(index === 0 ? "top" : "bottom")
             }
         }
-    }
-
-    InfoBar {
-        Layout.fillWidth: true
-        severity: Severity.Info
-        closable: false
-        text: ctrl.strings["settings.general.note"] || ""
     }
 }

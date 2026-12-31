@@ -98,6 +98,7 @@
   "settings.unsaved.title": "Unsaved Changes",
   "settings.unsaved.desc": "Save your draft before closing Settings Hub?",
   "settings.unsaved.discard": "Discard",
+  "settings.discarded": "Unsaved changes discarded",
   "settings.unsaved.cancel": "Cancel",
   "settings.unsaved.saveClose": "Save & Close",
   "drawer.foldedBadge": "Folded",

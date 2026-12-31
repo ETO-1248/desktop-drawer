@@ -131,62 +131,119 @@ FluentWindow {
         return null
     }
 
-    function saveSettings() {
-        if (ctrl.commitSave()) {
-            floatLayer.createInfoBar({
-                title: ctrl.strings["settings.saved"] || "Saved",
-                text: ctrl.strings["settings.general.note"] || "",
-                severity: Severity.Success,
-                timeout: 1800,
-                position: Position.Bottom
-            })
-        } else {
-            floatLayer.createInfoBar({
-                title: ctrl.strings["settings.saveFailed"] || "Save failed",
-                severity: Severity.Error,
-                timeout: 2400,
-                position: Position.Bottom
-            })
+    property var activeUnsavedToast: null
+    property bool wasDirty: false
+
+    // 统一 Toast 提示入口：
+    // - "success" -> 绿色 (Severity.Success，成功)
+    // - "notice"  -> 黄色 (Severity.Warning，注意)
+    // - "warning" -> 红色 (Severity.Error，警告)
+    function showToast(level, title, text, timeoutMs) {
+        let sev = Severity.Warning
+        if (level === "success")
+            sev = Severity.Success
+        else if (level === "warning")
+            sev = Severity.Error
+        else
+            sev = Severity.Warning
+
+        floatLayer.createInfoBar({
+            title: title || "",
+            text: text || "",
+            severity: sev,
+            timeout: (timeoutMs === undefined) ? 2200 : timeoutMs,
+            position: Position.BottomRight,
+            closable: true
+        })
+    }
+
+    function closeUnsavedToast() {
+        if (activeUnsavedToast) {
+            activeUnsavedToast.close()
+            activeUnsavedToast = null
         }
     }
 
-    function discardDraft() {
+    function saveSettings() {
+        closeUnsavedToast()
+        if (ctrl.commitSave()) {
+            showToast(
+                "success",
+                ctrl.strings["settings.saved"] || "Saved",
+                ctrl.strings["settings.general.note"] || "",
+                1800
+            )
+        } else {
+            showToast(
+                "warning",
+                ctrl.strings["settings.saveFailed"] || "Save failed",
+                "",
+                2800
+            )
+        }
+    }
+
+    function discardDraft(silent) {
+        closeUnsavedToast()
         ctrl.revertToSaved()
         refreshRows()
+        if (!silent) {
+            showToast(
+                "notice",
+                ctrl.strings["settings.discarded"] || "Unsaved changes discarded",
+                "",
+                2000
+            )
+        }
     }
 
     function requestClose() {
         if (ctrl.dirty) {
-            confirmDialog.open()
+            if (!activeUnsavedToast) {
+                floatLayer.createCustom(unsavedCloseToast)
+            }
         } else {
+            closeUnsavedToast()
             win.visible = false
         }
     }
 
     function discardAndClose() {
-        discardDraft()
-        confirmDialog.close()
+        discardDraft(true)
         win.visible = false
     }
 
     function saveAndClose() {
+        closeUnsavedToast()
         if (ctrl.commitSave()) {
-            confirmDialog.close()
             win.visible = false
         } else {
-            confirmDialog.close()
-            floatLayer.createInfoBar({
-                title: ctrl.strings["settings.saveFailed"] || "Save failed",
-                severity: Severity.Error,
-                timeout: 2400,
-                position: Position.Bottom
-            })
+            showToast(
+                "warning",
+                ctrl.strings["settings.saveFailed"] || "Save failed",
+                "",
+                2800
+            )
         }
     }
 
     Connections {
         target: ctrl
         function onCardsChanged() { win.refreshRows() }
+        function onDirtyChanged() {
+            const nowDirty = Boolean(ctrl.dirty)
+            if (win.visible && nowDirty && !win.wasDirty) {
+                win.showToast(
+                    "notice",
+                    ctrl.strings["settings.unsaved"] || "Unsaved draft",
+                    ctrl.strings["settings.general.note"] || "",
+                    2400
+                )
+            } else if (!nowDirty) {
+                win.closeUnsavedToast()
+            }
+            win.wasDirty = nowDirty
+        }
         function onFoldChanged(cardId, folded) {
             for (let i = 0; i < drawerModel.count; ++i) {
                 if (drawerModel.get(i).cardId === cardId) {
@@ -197,7 +254,10 @@ FluentWindow {
         }
     }
 
-    Component.onCompleted: refreshRows()
+    Component.onCompleted: {
+        wasDirty = Boolean(ctrl.dirty)
+        refreshRows()
+    }
 
     onInitialCardIdChanged: {
         if (initialCardId !== "") {
@@ -207,11 +267,14 @@ FluentWindow {
 
     onVisibleChanged: {
         if (visible) {
-            confirmDialog.close()
+            closeUnsavedToast()
+            wasDirty = Boolean(ctrl.dirty)
             refreshRows()
             if (initialCardId !== "") {
                 openDrawerDetail(initialCardId)
             }
+        } else {
+            closeUnsavedToast()
         }
     }
 
@@ -229,35 +292,38 @@ FluentWindow {
         id: drawerModel
     }
 
-    // RinUI 原生 Windows 11 ContentDialog 风格未保存确认弹窗
-    Dialog {
-        id: confirmDialog
-        title: ctrl.strings["settings.unsaved.title"] || ""
-        modal: true
+    // 存在未保存修改时关闭窗口的红色警告 Toast（带快捷操作按钮，不阻断操作）
+    Component {
+        id: unsavedCloseToast
 
-        Text {
+        InfoBar {
+            id: unsavedBar
             Layout.fillWidth: true
-            typography: Typography.Body
-            wrapMode: Text.Wrap
-            color: Theme.currentTheme.colors.textSecondaryColor
+            isDynamic: true
+            severity: Severity.Error
+            position: Position.BottomRight
+            timeout: -1
+            closable: true
+            title: ctrl.strings["settings.unsaved.title"] || ""
             text: ctrl.strings["settings.unsaved.desc"] || ""
-        }
 
-        footer: DialogButtonBox {
-            Button {
-                text: ctrl.strings["settings.unsaved.saveClose"] || "Save & Close"
-                highlighted: true
-                onClicked: win.saveAndClose()
+            Component.onCompleted: win.activeUnsavedToast = unsavedBar
+            Component.onDestruction: {
+                if (win.activeUnsavedToast === unsavedBar)
+                    win.activeUnsavedToast = null
             }
-            Button {
-                text: ctrl.strings["settings.unsaved.discard"] || "Discard"
-                onClicked: win.discardAndClose()
-            }
-            Button {
-                text: ctrl.strings["settings.unsaved.cancel"] || "Cancel"
-                flat: true
-                onClicked: confirmDialog.close()
-            }
+
+            customContent: [
+                Button {
+                    highlighted: true
+                    text: ctrl.strings["settings.unsaved.saveClose"] || "Save & Close"
+                    onClicked: win.saveAndClose()
+                },
+                Button {
+                    text: ctrl.strings["settings.unsaved.discard"] || "Discard"
+                    onClicked: win.discardAndClose()
+                }
+            ]
         }
     }
 }

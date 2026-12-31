@@ -47,15 +47,6 @@ FluentPage {
         }
     ]
 
-    InfoBar {
-        Layout.fillWidth: true
-        visible: ctrl.dirty
-        severity: Severity.Warning
-        closable: false
-        title: ctrl.strings["settings.unsaved"] || ""
-        text: ctrl.strings["settings.general.note"] || ""
-    }
-
     // 快捷批量控制卡（Win11 设置顶部操作卡片）
     SettingCard {
         Layout.fillWidth: true
