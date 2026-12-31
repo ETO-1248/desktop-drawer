@@ -2,13 +2,13 @@
 
 > 本文件用于提醒后续开发者与 AI 工具在实现时避开已知的跨层风险。若涉及契约或架构调整，请同步更新 `ARCHITECTURE.md` 与 `README.md`（版本历史由 Git/GitHub 维护，无需另建备份文件）。
 
-## 1. 先锁死 UI 栈与视图桥接
-- RinUI 基于 Qt Quick (QML)，但当前骨架中的 `create_widget(parent)` / `setMinimumHeight` 偏 `QWidget` 思维。
-- 在开始批量写模块前，先明确插件视图是 **QML 组件描述符 + 桥接对象**，还是由宿主统一包裹挂载，避免在 `RinUIWindow` 与 `QWidget` 之间硬缝。
+## 1. UI 栈与视图桥接（已锁定）
+- RinUI 基于 Qt Quick (QML)。视图契约已锁定为 **QML-first**：宿主统一 `CardShell.qml` 负责卡片外框与全部抽屉行为，模块只提供内容 QML 与 Python 桥接对象。
+- 模块通过 `DrawerPlugin.create_view(ctx) -> DrawerView(qml_path, bridge)` 提供卡片内容，通过 `ConfigurablePlugin.create_settings_view(ctx) -> DrawerView | None` 提供总控设置页；宿主以初始属性名 `bridge` 注入桥接对象。不再使用 `create_widget(parent)` / `setMinimumHeight` 等 QWidget 接口，禁止在 `RinUIWindow` 与 `QWidget` 之间硬缝。
 
 ## 2. 第三方插件边界：防卡死与禁阻塞
 - `host/container.py` 的 `try/except` 只能挡住 Python 异常，挡不住阻塞主线程、内存泄漏或进程崩溃。
-- **硬规则**：网络请求与重 IO 必须走后台 worker 或宿主调度，禁止在 `on_mount`、`create_widget` 或 UI 回调里同步阻塞。
+- **硬规则**：网络请求与重 IO 必须走后台 worker 或宿主调度，禁止在 `on_mount`、`create_view` 或 UI 回调里同步阻塞。
 - 若插件严重异常，优先通过总控标记禁用/墓碑并提示重启，不要盲目重试。
 
 ## 3. 配置真源与外部改动冲突

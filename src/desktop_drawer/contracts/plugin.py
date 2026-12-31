@@ -54,6 +54,18 @@ class PluginManifest:
     description: str = ""
 
 
+@dataclass(frozen=True)
+class DrawerView:
+    """QML 视图描述符（宿主统一 CardShell 外框，模块只提供内容）。
+
+    - qml_path：模块内容 QML 的绝对路径；由宿主加载并填充到标准卡片壳内。
+    - bridge：宿主以初始属性名 ``bridge`` 注入内容 QML 的 Python 桥接对象（通常是 QObject）。
+    """
+
+    qml_path: Path
+    bridge: Any = None
+
+
 @runtime_checkable
 class HostContext(Protocol):
     """宿主注入给模块/插件的受控上下文。
@@ -75,6 +87,15 @@ class HostContext(Protocol):
     @property
     def cache_dir(self) -> Path:
         """运行时缓存目录（如 .cache/<source>/<id>/），与 data/ 分离。"""
+        ...
+
+    @property
+    def locale(self) -> str:
+        """当前生效的语言码（如 zh_CN / en_US；auto 已解析为具体语言）。"""
+        ...
+
+    def tr(self, key: str, **kwargs: Any) -> str:
+        """按当前组件命名空间与安全回退链翻译词条；缺失时回退原始 key，不抛异常。"""
         ...
 
     def get_config(self) -> dict[str, Any]: ...
@@ -100,13 +121,17 @@ class HostContext(Protocol):
 
 @runtime_checkable
 class DrawerPlugin(Protocol):
-    """抽屉模块/插件核心生命周期契约。"""
+    """抽屉模块/插件核心生命周期契约（QML-first 视图）。
+
+    宿主负责卡片外框与全部抽屉行为；模块只提供内容 QML 与 Python 桥接对象，
+    不再接收 QWidget parent，也不得自行创建/控制原生窗口。
+    """
 
     @property
     def manifest(self) -> PluginManifest: ...
 
-    def create_widget(self, parent: Any) -> Any:
-        """创建抽屉卡片视图；仅声明自身 size_hint，不得强行改整条抽屉尺寸。"""
+    def create_view(self, ctx: HostContext) -> DrawerView:
+        """创建模块内容 QML 与桥接对象；在 ``on_mount`` 成功之后调用。"""
         ...
 
     def on_mount(self, ctx: HostContext) -> None:
@@ -130,8 +155,8 @@ class ConfigurablePlugin(Protocol):
     - 第三方插件可选实现；未实现时总控自动降级，不阻断宿主。
     """
 
-    def create_settings_widget(self, parent: Any) -> Any:
-        """在独立总控窗口中构建该模块/插件的设置面板。"""
+    def create_settings_view(self, ctx: HostContext) -> DrawerView | None:
+        """创建总控设置页的 QML 内容与桥接对象；返回 None 表示由总控降级展示。"""
         ...
 
     def collect_settings_draft(self) -> dict[str, Any]:

@@ -115,6 +115,30 @@ class SchemaMigrator:
             )
 
 
+_DEFAULT_DRAWER_BEHAVIOR: dict[str, Any] = {
+    "auto_collapse": False,
+    "collapse_delay_ms": 800,
+    "allow_swipe": True,
+    "swipe_threshold_px": 48,
+    "touch_deadzone_px": 12,
+}
+
+
+def _normalize_drawer_behavior(raw: Any) -> dict[str, Any]:
+    """补齐单个抽屉的行为字段；类型不符时回退 v4 默认值。"""
+    source = raw if isinstance(raw, dict) else {}
+    normalized: dict[str, Any] = {}
+    for key, default in _DEFAULT_DRAWER_BEHAVIOR.items():
+        value = source.get(key, default)
+        if isinstance(default, bool):
+            normalized[key] = value if isinstance(value, bool) else default
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            normalized[key] = int(value)
+        else:
+            normalized[key] = default
+    return normalized
+
+
 def build_default_migrator() -> SchemaMigrator:
     """构建内置默认迁移器（v0 -> v1 基础补齐）。"""
     migrator = SchemaMigrator()
@@ -123,20 +147,31 @@ def build_default_migrator() -> SchemaMigrator:
         slot_order = data.get("slot_order")
         if not isinstance(slot_order, list):
             slot_order = []
-        behaviors = data.get("drawer_behaviors")
-        if not isinstance(behaviors, dict) or not behaviors:
-            behaviors = {
-                "main_drawer": {
-                    "auto_collapse": False,
-                    "collapse_delay_ms": 400,
-                    "swipe_threshold_px": 48,
-                    "touch_deadzone_px": 12,
-                }
-            }
+        hidden_slots = list(data.get("hidden_slots") or [])
+        raw_behaviors = data.get("drawer_behaviors")
+        raw_behaviors = raw_behaviors if isinstance(raw_behaviors, dict) else {}
+        legacy_main = raw_behaviors.get("main_drawer")
+
+        # 先保留已有的逐抽屉配置；旧 main_drawer 作为缺省模板展开到各槽位 ID。
+        behaviors: dict[str, dict[str, Any]] = {}
+        for drawer_id, raw in raw_behaviors.items():
+            if not isinstance(drawer_id, str) or not drawer_id or drawer_id == "main_drawer":
+                continue
+            behaviors[drawer_id] = _normalize_drawer_behavior(raw)
+        if isinstance(legacy_main, dict):
+            for drawer_id in [*slot_order, *hidden_slots]:
+                if isinstance(drawer_id, str) and drawer_id and drawer_id not in behaviors:
+                    behaviors[drawer_id] = _normalize_drawer_behavior(legacy_main)
+
+        drawer_anchor = data.get("drawer_anchor", "bottom")
+        if drawer_anchor not in ("bottom", "top"):
+            drawer_anchor = "bottom"
+
         return {
             "schema_version": 1,
             "slot_order": slot_order,
-            "hidden_slots": list(data.get("hidden_slots") or []),
+            "hidden_slots": hidden_slots,
+            "drawer_anchor": drawer_anchor,
             "tombstones": dict(data.get("tombstones") or {}),
             "size_overrides": dict(data.get("size_overrides") or {}),
             "drawer_behaviors": behaviors,
@@ -153,9 +188,13 @@ def build_default_migrator() -> SchemaMigrator:
                 "fallback_servers": ["cn.pool.ntp.org", "time.windows.com"],
                 "sync_interval_min": 60,
             }
+        language = data.get("language", "auto")
+        if not isinstance(language, str) or not language:
+            language = "auto"
         return {
             "schema_version": 1,
             "theme": data.get("theme", "auto"),
+            "language": language,
             "z_order_mode": data.get("z_order_mode", "background"),
             "time_sync": time_sync,
         }

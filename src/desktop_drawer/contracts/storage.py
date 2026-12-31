@@ -47,7 +47,8 @@ class DrawerBehaviorConfig:
     """
 
     auto_collapse: bool = False
-    collapse_delay_ms: int = 400
+    collapse_delay_ms: int = 800
+    allow_swipe: bool = True
     swipe_threshold_px: int = 48
     touch_deadzone_px: int = 12
 
@@ -69,11 +70,12 @@ class LayoutState:
     schema_version: int = 1
     slot_order: list[str] = field(default_factory=list)
     hidden_slots: list[str] = field(default_factory=list)
+    # 整列抽屉的统一停靠方向：'bottom'（默认靠底）或 'top'（靠顶）。
+    drawer_anchor: str = "bottom"
     size_overrides: dict[str, int] = field(default_factory=dict)
     tombstones: dict[str, TombstoneEntry] = field(default_factory=dict)
-    drawer_behaviors: dict[str, DrawerBehaviorConfig] = field(
-        default_factory=lambda: {"main_drawer": DrawerBehaviorConfig()}
-    )
+    # 按抽屉/组件 ID 独立键存（如 clock、weather、third_party_id），不再使用全局 main_drawer。
+    drawer_behaviors: dict[str, DrawerBehaviorConfig] = field(default_factory=dict)
 
 
 @dataclass

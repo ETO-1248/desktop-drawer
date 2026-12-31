@@ -1,0 +1,595 @@
+"""DeskDrawer 右侧抽屉主窗口（UI 壳层）与界面状态控制器。
+
+- 主窗口使用 QML 自绘抽屉列、卡片壳与演示内容。
+- 控制器可接收 HostManager：若提供则读取/保存 layout.json 与 settings.json，
+  未提供时保持纯内存演示模式，便于单测。
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import Property, QObject, QRect, Qt, Signal, Slot
+from PySide6.QtGui import QGuiApplication, QRegion
+from RinUI import RinUIWindow
+
+from desktop_drawer.contracts.storage import (
+    DrawerBehaviorConfig,
+    LayoutState,
+    TombstoneEntry,
+)
+from desktop_drawer.host.manager import HostManager
+from desktop_drawer.utils.i18n import LocaleManager
+
+logger = logging.getLogger(__name__)
+
+_QML_DIR = Path(__file__).resolve().parent / "qml"
+_LOCALES_DIR = Path(__file__).resolve().parents[1] / "locales"
+
+# (id, 中文显示名兜底, 首选高度, 最小高度, 最大高度)
+_DEFAULT_CARDS: tuple[tuple[str, str, int, int, int], ...] = (
+    ("clock", "时间日期", 126, 92, 240),
+    ("dday", "倒计日", 94, 76, 200),
+    ("weather", "天气", 92, 76, 200),
+    ("schedule", "日程/课表", 118, 92, 260),
+    ("banner", "文字/标语", 88, 68, 180),
+    ("news", "资讯/公告", 108, 82, 240),
+    ("launcher", "启动器", 200, 170, 300),
+)
+
+_BEHAVIOR_LIMITS: dict[str, tuple[int, int]] = {
+    "collapseDelay": (200, 3000),
+    "swipeThreshold": (8, 200),
+    "touchDeadzone": (0, 64),
+}
+_BEHAVIOR_KEYS = ("autoCollapse", "collapseDelay", "allowSwipe", "swipeThreshold", "touchDeadzone")
+_THEMES = ("auto", "light", "dark")
+_LANGUAGES = ("auto", "zh_CN", "en_US")
+
+
+def _default_behavior() -> dict[str, Any]:
+    return {
+        "autoCollapse": False,
+        "collapseDelay": 800,
+        "allowSwipe": True,
+        "swipeThreshold": 48,
+        "touchDeadzone": 12,
+    }
+
+
+def _clamp_behavior(key: str, value: Any) -> int:
+    low, high = _BEHAVIOR_LIMITS[key]
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError):
+        return _default_behavior()[key]
+
+
+class DrawerUiController(QObject):
+    """抽屉主窗口与总控窗口共享的界面状态控制器。
+
+    传入 HostManager 时以磁盘 data/layout.json、data/settings.json 为持久层；
+    不传时保持内存演示模式（测试用）。
+    """
+
+    cardsChanged = Signal()
+    foldChanged = Signal(str, bool)
+    dockChanged = Signal()
+    stringsChanged = Signal()
+    themeChanged = Signal()
+    dirtyChanged = Signal()
+    settingsRequested = Signal(str)
+
+    def __init__(
+        self,
+        host_manager: HostManager | None = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._host = host_manager
+        self._i18n = LocaleManager(_LOCALES_DIR, language="auto")
+        self._theme = "auto"
+        self._dock_anchor = "bottom"
+        self._layout_tombstones: dict[str, TombstoneEntry] = {}
+        self._host_settings: dict[str, Any] = {}
+        self._saved_snapshot: dict[str, Any] = {}
+        self._dirty = False
+        self._cards: list[dict[str, Any]] = []
+        for card_id, title, preferred, min_height, max_height in _DEFAULT_CARDS:
+            self._cards.append(
+                {
+                    "id": card_id,
+                    "title": title,
+                    "height": preferred,
+                    "minHeight": min_height,
+                    "maxHeight": max_height,
+                    "folded": False,
+                    "hidden": False,
+                    **_default_behavior(),
+                }
+            )
+        if self._host is not None:
+            self._load_from_host()
+        self._saved_snapshot = self._snapshot()
+
+    # ---------- 属性 ----------
+    def _cards_payload(self) -> list[dict[str, Any]]:
+        visible_ids = [card["id"] for card in self._cards if not card["hidden"]]
+        payload: list[dict[str, Any]] = []
+        for card in self._cards:
+            item = dict(card)
+            title_key = f"module.{card['id']}"
+            localized_title = self._i18n.tr(title_key)
+            item["title"] = card["title"] if localized_title == title_key else localized_title
+            if card["id"] in visible_ids:
+                index = visible_ids.index(card["id"])
+                item["canMoveUp"] = index > 0
+                item["canMoveDown"] = index < len(visible_ids) - 1
+            else:
+                item["canMoveUp"] = False
+                item["canMoveDown"] = False
+            payload.append(item)
+        return payload
+
+    def _get_cards(self) -> list[dict[str, Any]]:
+        return self._cards_payload()
+
+    cards = Property("QVariantList", _get_cards, notify=cardsChanged)
+
+    def _get_strings(self) -> dict[str, str]:
+        return self._i18n.export()
+
+    strings = Property("QVariantMap", _get_strings, notify=stringsChanged)
+
+    def _get_locale(self) -> str:
+        return self._i18n.locale
+
+    locale = Property(str, _get_locale, notify=stringsChanged)
+
+    def _get_language(self) -> str:
+        return self._i18n.requested
+
+    language = Property(str, _get_language, notify=stringsChanged)
+
+    def _get_dock_anchor(self) -> str:
+        return self._dock_anchor
+
+    dockAnchor = Property(str, _get_dock_anchor, notify=dockChanged)
+
+    def _get_theme(self) -> str:
+        return self._theme
+
+    theme = Property(str, _get_theme, notify=themeChanged)
+
+    def _get_dark_theme(self) -> bool:
+        if self._theme == "dark":
+            return True
+        if self._theme == "light":
+            return False
+        try:
+            return QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+        except Exception:
+            return False
+
+    darkTheme = Property(bool, _get_dark_theme, notify=themeChanged)
+
+    def _get_dirty(self) -> bool:
+        return self._dirty
+
+    dirty = Property(bool, _get_dirty, notify=dirtyChanged)
+
+    # ---------- 持久化快照 ----------
+    def _snapshot(self) -> dict[str, Any]:
+        return {
+            "settings": {
+                "theme": self._theme,
+                "language": self._i18n.requested,
+            },
+            "layout": {
+                "slot_order": [card["id"] for card in self._cards],
+                "hidden_slots": [card["id"] for card in self._cards if card["hidden"]],
+                "drawer_anchor": self._dock_anchor,
+                "size_overrides": {card["id"]: card["height"] for card in self._cards},
+                "drawer_behaviors": {
+                    card["id"]: {key: card[key] for key in _BEHAVIOR_KEYS} for card in self._cards
+                },
+            },
+        }
+
+    def _refresh_dirty(self) -> None:
+        dirty = self._snapshot() != self._saved_snapshot
+        if dirty != self._dirty:
+            self._dirty = dirty
+            self.dirtyChanged.emit()
+
+    def _emit_cards(self) -> None:
+        self.cardsChanged.emit()
+
+    def _emit_all_changed(self) -> None:
+        self.stringsChanged.emit()
+        self._emit_cards()
+        self.dockChanged.emit()
+        self.themeChanged.emit()
+        self._refresh_dirty()
+
+    # ---------- 从持久层/快照恢复 ----------
+    def _load_from_host(self) -> None:
+        if self._host is None:
+            return
+        settings = self._host.load_settings()
+        self._host_settings = dict(settings)
+        theme = settings.get("theme", "auto")
+        self._theme = theme if theme in _THEMES else "auto"
+        language = settings.get("language", "auto")
+        self._i18n.set_language(language if isinstance(language, str) else "auto")
+        layout = self._host.load_layout()
+        self._layout_tombstones = dict(layout.tombstones)
+        self._apply_layout(layout)
+
+    def _apply_layout(self, layout: LayoutState) -> None:
+        by_id = {card["id"]: card for card in self._cards}
+        preferred = {card_id: pref for card_id, _title, pref, _min_h, _max_h in _DEFAULT_CARDS}
+        ordered: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for card_id in layout.slot_order:
+            if card_id in by_id and card_id not in seen:
+                ordered.append(by_id[card_id])
+                seen.add(card_id)
+        for card in self._cards:
+            if card["id"] not in seen:
+                ordered.append(card)
+                seen.add(card["id"])
+        self._cards = ordered
+
+        hidden = set(layout.hidden_slots)
+        for card in self._cards:
+            card_id = card["id"]
+            card["hidden"] = card_id in hidden
+            card["folded"] = False
+            height_override = layout.size_overrides.get(card_id)
+            if height_override is None:
+                card["height"] = preferred.get(card_id, card["height"])
+            else:
+                card["height"] = max(
+                    card["minHeight"], min(card["maxHeight"], int(height_override))
+                )
+            behavior = layout.drawer_behaviors.get(card_id)
+            if behavior is None:
+                card.update(_default_behavior())
+            else:
+                card["autoCollapse"] = bool(behavior.auto_collapse)
+                card["collapseDelay"] = _clamp_behavior("collapseDelay", behavior.collapse_delay_ms)
+                card["allowSwipe"] = bool(behavior.allow_swipe)
+                card["swipeThreshold"] = _clamp_behavior(
+                    "swipeThreshold", behavior.swipe_threshold_px
+                )
+                card["touchDeadzone"] = _clamp_behavior(
+                    "touchDeadzone", behavior.touch_deadzone_px
+                )
+        self._dock_anchor = "top" if layout.drawer_anchor == "top" else "bottom"
+
+    def _apply_snapshot(self, snapshot: dict[str, Any]) -> None:
+        settings = snapshot.get("settings", {})
+        theme = settings.get("theme", "auto")
+        self._theme = theme if theme in _THEMES else "auto"
+        language = settings.get("language", "auto")
+        self._i18n.set_language(language if isinstance(language, str) else "auto")
+        layout_data = snapshot.get("layout", {})
+        behaviors: dict[str, DrawerBehaviorConfig] = {}
+        for card_id, raw in (layout_data.get("drawer_behaviors") or {}).items():
+            if not isinstance(raw, dict):
+                continue
+            behaviors[card_id] = DrawerBehaviorConfig(
+                auto_collapse=bool(raw.get("autoCollapse", False)),
+                collapse_delay_ms=_clamp_behavior("collapseDelay", raw.get("collapseDelay", 800)),
+                allow_swipe=bool(raw.get("allowSwipe", True)),
+                swipe_threshold_px=_clamp_behavior(
+                    "swipeThreshold", raw.get("swipeThreshold", 48)
+                ),
+                touch_deadzone_px=_clamp_behavior("touchDeadzone", raw.get("touchDeadzone", 12)),
+            )
+        layout = LayoutState(
+            schema_version=1,
+            slot_order=list(layout_data.get("slot_order") or []),
+            hidden_slots=list(layout_data.get("hidden_slots") or []),
+            drawer_anchor="top" if layout_data.get("drawer_anchor") == "top" else "bottom",
+            size_overrides={
+                str(key): int(value)
+                for key, value in (layout_data.get("size_overrides") or {}).items()
+            },
+            tombstones=dict(self._layout_tombstones),
+            drawer_behaviors=behaviors,
+        )
+        self._apply_layout(layout)
+
+    def _build_layout(self) -> LayoutState:
+        return LayoutState(
+            schema_version=1,
+            slot_order=[card["id"] for card in self._cards],
+            hidden_slots=[card["id"] for card in self._cards if card["hidden"]],
+            drawer_anchor=self._dock_anchor,
+            size_overrides={card["id"]: card["height"] for card in self._cards},
+            tombstones=dict(self._layout_tombstones),
+            drawer_behaviors={
+                card["id"]: DrawerBehaviorConfig(
+                    auto_collapse=bool(card["autoCollapse"]),
+                    collapse_delay_ms=int(card["collapseDelay"]),
+                    allow_swipe=bool(card["allowSwipe"]),
+                    swipe_threshold_px=int(card["swipeThreshold"]),
+                    touch_deadzone_px=int(card["touchDeadzone"]),
+                )
+                for card in self._cards
+            },
+        )
+
+    # ---------- 内部辅助 ----------
+    def _find(self, card_id: str) -> dict[str, Any] | None:
+        for card in self._cards:
+            if card["id"] == card_id:
+                return card
+        return None
+
+    # ---------- 暴露给 QML 的槽 ----------
+    @Slot(str, bool)
+    def setFolded(self, card_id: str, folded: bool) -> None:
+        card = self._find(card_id)
+        if card is None or card["folded"] == bool(folded):
+            return
+        card["folded"] = bool(folded)
+        self.foldChanged.emit(card_id, bool(folded))
+
+    @Slot()
+    def foldAll(self) -> None:
+        visible = [card for card in self._cards if not card["hidden"]]
+        if not any(not card["folded"] for card in visible):
+            return
+        changed: list[str] = []
+        for card in visible:
+            if not card["folded"]:
+                card["folded"] = True
+                changed.append(card["id"])
+        for card_id in changed:
+            self.foldChanged.emit(card_id, True)
+
+    @Slot()
+    def expandAll(self) -> None:
+        if not any(card["folded"] for card in self._cards):
+            return
+        changed: list[str] = []
+        for card in self._cards:
+            if card["folded"]:
+                card["folded"] = False
+                changed.append(card["id"])
+        for card_id in changed:
+            self.foldChanged.emit(card_id, False)
+
+    @Slot(str, int)
+    def setCardHeight(self, card_id: str, height: int) -> None:
+        card = self._find(card_id)
+        if card is None:
+            return
+        clamped = max(card["minHeight"], min(card["maxHeight"], int(height)))
+        if card["height"] == clamped:
+            return
+        card["height"] = clamped
+        self._emit_cards()
+        self._refresh_dirty()
+
+    @Slot(str, int)
+    def moveBy(self, card_id: str, delta: int) -> None:
+        visible_ids = [card["id"] for card in self._cards if not card["hidden"]]
+        if card_id not in visible_ids:
+            return
+        index = visible_ids.index(card_id)
+        target_index = index + int(delta)
+        if target_index < 0 or target_index >= len(visible_ids):
+            return
+        target_id = visible_ids[target_index]
+        from_index = next(i for i, card in enumerate(self._cards) if card["id"] == card_id)
+        target_pos = next(i for i, card in enumerate(self._cards) if card["id"] == target_id)
+        card = self._cards.pop(from_index)
+        # 按移除前的目标下标插入：向下移动会落在目标之后，向上移动会落在目标之前。
+        self._cards.insert(target_pos, card)
+        self._emit_cards()
+        self._refresh_dirty()
+
+    @Slot(str, str, "QVariant")
+    def setBehavior(self, card_id: str, key: str, value: Any) -> None:
+        card = self._find(card_id)
+        if card is None:
+            return
+        if key in ("autoCollapse", "allowSwipe"):
+            card[key] = bool(value)
+        elif key in _BEHAVIOR_LIMITS:
+            card[key] = _clamp_behavior(key, value)
+        else:
+            return
+        self._emit_cards()
+        self._refresh_dirty()
+
+    @Slot(str, bool)
+    def setHidden(self, card_id: str, hidden: bool) -> None:
+        card = self._find(card_id)
+        if card is None or card["hidden"] == bool(hidden):
+            return
+        card["hidden"] = bool(hidden)
+        self._emit_cards()
+        self._refresh_dirty()
+
+    @Slot(str)
+    def setDockAnchor(self, anchor: str) -> None:
+        value = "bottom" if anchor == "bottom" else "top"
+        if value == self._dock_anchor:
+            return
+        self._dock_anchor = value
+        self.dockChanged.emit()
+        self._refresh_dirty()
+
+    @Slot(str)
+    def setLanguage(self, language: str) -> None:
+        """切换界面语言（auto / zh_CN / en_US）；词条与卡片标题同步刷新。"""
+        if language not in _LANGUAGES:
+            return
+        if self._i18n.set_language(language):
+            self.stringsChanged.emit()
+            self._emit_cards()
+            self._refresh_dirty()
+
+    @Slot(str)
+    def setTheme(self, theme: str) -> None:
+        """切换主题（auto / light / dark），立即广播给窗口。"""
+        if theme not in _THEMES or theme == self._theme:
+            return
+        self._theme = theme
+        self.themeChanged.emit()
+        self._refresh_dirty()
+
+    @Slot(result=bool)
+    def commitSave(self) -> bool:
+        """保存当前草稿：写入 layout.json / settings.json 并清除未保存标记。"""
+        if self._host is not None:
+            layout_result = self._host.save_layout(self._build_layout())
+            if not layout_result.ok:
+                logger.error("layout.json 保存失败: %s", layout_result.message)
+                return False
+            settings = dict(self._host_settings)
+            settings["schema_version"] = 1
+            settings["theme"] = self._theme
+            settings["language"] = self._i18n.requested
+            settings_result = self._host.save_settings(settings)
+            if not settings_result.ok:
+                logger.error("settings.json 保存失败: %s", settings_result.message)
+                return False
+            self._host_settings = settings
+        self._saved_snapshot = self._snapshot()
+        if self._dirty:
+            self._dirty = False
+            self.dirtyChanged.emit()
+        return True
+
+    @Slot()
+    def revertToSaved(self) -> None:
+        """放弃未保存草稿，恢复到最后一次成功加载/保存的状态。"""
+        if self._host is not None:
+            self._load_from_host()
+        else:
+            self._apply_snapshot(self._saved_snapshot)
+        self._saved_snapshot = self._snapshot()
+        if self._dirty:
+            self._dirty = False
+        self.dirtyChanged.emit()
+        self._emit_all_changed()
+
+    @Slot(str)
+    def openSettings(self, card_id: str = "") -> None:
+        """请求打开独立总控设置窗口，并可选定位到指定抽屉。"""
+        self.settingsRequested.emit(card_id or "")
+
+
+class DrawerWindow(QObject):
+    """创建并持有右侧抽屉主窗口（RinUI/QML）。"""
+
+    WINDOW_WIDTH = 350
+    WINDOW_MARGIN = 12
+
+    def __init__(
+        self,
+        controller: DrawerUiController,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._controller = controller
+        self._root = None
+        self._pending_shape: tuple[int, list[Any]] | None = None
+        self._last_shape: tuple[int, list[Any]] | None = None
+        screen = QGuiApplication.primaryScreen()
+        self._screen_area = screen.availableGeometry() if screen is not None else QRect()
+
+        self._rinui = RinUIWindow(None)
+        context = self._rinui.engine.rootContext()
+        context.setContextProperty("ctrl", controller)
+        context.setContextProperty("host", self)
+        self._rinui.load(str(_QML_DIR / "DrawerWindow.qml"))
+        self._root = self._rinui.root_window
+        controller.dockChanged.connect(self._reapply_shape)
+
+        if self._pending_shape is not None:
+            content_height, rects = self._pending_shape
+            self._pending_shape = None
+            self.updateShape(content_height, rects)
+        else:
+            self._place_on_screen()
+
+    @property
+    def root(self):
+        return self._root
+
+    def _place_on_screen(self) -> None:
+        area = self._screen_area
+        if area.isEmpty() or self._root is None:
+            return
+        self._root.setWidth(self.WINDOW_WIDTH)
+        self._root.setHeight(area.height())
+        self._root.setX(area.x() + area.width() - self.WINDOW_WIDTH)
+        self._root.setY(area.y())
+
+    def _reapply_shape(self) -> None:
+        if self._last_shape is not None:
+            self.updateShape(*self._last_shape)
+
+    @Slot(int, "QVariantList")
+    def updateShape(self, content_height: int, rects: list[Any]) -> None:
+        """按实际可见卡片/标签收缩窗口几何，并用 mask 去掉空白与已收起区域。"""
+        if self._root is None:
+            self._pending_shape = (int(content_height), list(rects))
+            return
+
+        area = self._screen_area
+        if area.isEmpty():
+            screen = QGuiApplication.primaryScreen()
+            if screen is not None:
+                area = screen.availableGeometry()
+                self._screen_area = area
+        if area.isEmpty():
+            return
+
+        self._last_shape = (int(content_height), list(rects))
+        total_height = max(1, int(content_height) + self.WINDOW_MARGIN * 2)
+        height = min(area.height(), total_height)
+        width = self.WINDOW_WIDTH
+        x = area.x() + area.width() - width
+        if self._controller.dockAnchor == "bottom":
+            y = area.y() + area.height() - height
+        else:
+            y = area.y()
+
+        if self._root.width() != width:
+            self._root.setWidth(width)
+        if self._root.height() != height:
+            self._root.setHeight(height)
+        if self._root.x() != x:
+            self._root.setX(x)
+        if self._root.y() != y:
+            self._root.setY(y)
+
+        window_rect = QRegion(0, 0, width, height)
+        mask = QRegion()
+        for rect in rects:
+            try:
+                rx, ry, rw, rh = (int(round(float(value))) for value in list(rect)[:4])
+            except (TypeError, ValueError):
+                continue
+            if rw > 0 and rh > 0:
+                mask = mask.united(QRegion(rx, ry, rw, rh))
+        if mask.isEmpty():
+            mask = window_rect
+        else:
+            mask = mask.intersected(window_rect)
+            if mask.isEmpty():
+                mask = window_rect
+        self._root.setMask(mask)
+
+    def release(self) -> None:
+        self._rinui.release()
