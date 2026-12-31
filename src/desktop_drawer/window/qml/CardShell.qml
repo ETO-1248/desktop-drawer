@@ -281,8 +281,10 @@ Item {
             height: 22
             radius: 7
             color: foldMouse.containsMouse
-                ? (root.colors ? root.colors.cornerBtnHover : "#0F172A")
-                : (root.colors ? root.colors.cornerBtnBg : "#E81E293B")
+                ? (root.colors ? root.colors.cornerBtnHover : "#FFCBD5E1")
+                : (root.colors ? root.colors.cornerBtnBg : "#E6E2E8F0")
+            border.width: 1
+            border.color: root.colors ? root.colors.cornerBtnBorder : "#260F172A"
             scale: foldMouse.pressed ? 0.92 : (foldMouse.containsMouse ? 1.06 : 1.0)
 
             Behavior on color { ColorAnimation { duration: 120 } }
@@ -292,7 +294,7 @@ Item {
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: -1
                 text: "›"
-                color: root.colors ? root.colors.cornerBtnInk : "#FFFFFF"
+                color: root.colors ? root.colors.cornerBtnInk : "#334155"
                 font.pixelSize: 16
                 font.bold: true
             }

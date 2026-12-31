@@ -21,12 +21,13 @@ QtObject {
     readonly property color accentSoft: dark ? "#2E60A5FA" : "#1A2563EB"
     readonly property color accentBorder: dark ? "#6660A5FA" : "#442563EB"
 
-    // 收起态右边缘标签与右上角收起钮
+    // 收起态右边缘标签与右上角收起钮（随深浅模式保持同色系，并通过明度差与描边维持清晰对比度）
     readonly property color tabBg: dark ? "#EB1E293B" : "#EBFFFFFF"
     readonly property color tabBgHover: dark ? "#F5273449" : "#FAFFFFFF"
-    readonly property color cornerBtnBg: dark ? "#E6F1F5F9" : "#E81E293B"
-    readonly property color cornerBtnHover: dark ? "#FFFFFFFF" : "#FF0F172A"
-    readonly property color cornerBtnInk: dark ? "#0F172A" : "#FFFFFF"
+    readonly property color cornerBtnBg: dark ? "#EB2C3B52" : "#E6E2E8F0"
+    readonly property color cornerBtnHover: dark ? "#FF3B4E6B" : "#FFCBD5E1"
+    readonly property color cornerBtnBorder: dark ? "#32FFFFFF" : "#260F172A"
+    readonly property color cornerBtnInk: dark ? "#F1F5F9" : "#334155"
 
     // 次级表面与控件容器
     readonly property color surfaceSolid: dark ? "#1E293B" : "#FFFFFF"

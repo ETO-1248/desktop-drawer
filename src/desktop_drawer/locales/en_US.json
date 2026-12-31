@@ -30,6 +30,7 @@
   "demo.clock.month.11": "Dec",
   "demo.clock.ym": "{monthName} {year}",
   "demo.clock.day": "{day}",
+  "demo.clock.lunarPrefix": "Lunar",
 
   "demo.dday.title": "Days until Final Exams",
   "demo.dday.value": "18 d",

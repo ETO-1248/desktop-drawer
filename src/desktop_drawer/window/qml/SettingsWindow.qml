@@ -324,11 +324,18 @@ FluentWindow {
     // RinUI 原生 Windows 11 模态确认弹窗（配合关闭时的红色警告 Toast 一起出现）
     Dialog {
         id: confirmDialog
+        width: 480
+        padding: 28
+        topPadding: 26
+        bottomPadding: 24
         title: ctrl.strings["settings.unsaved.title"] || ""
         modal: true
 
         Text {
             Layout.fillWidth: true
+            Layout.preferredWidth: 424
+            topPadding: 4
+            bottomPadding: 10
             typography: Typography.Body
             wrapMode: Text.Wrap
             color: Theme.currentTheme.colors.textSecondaryColor
@@ -339,15 +346,17 @@ FluentWindow {
             Button {
                 text: ctrl.strings["settings.unsaved.saveClose"] || "Save & Close"
                 highlighted: true
+                primaryColor: ctrl.darkTheme ? "#60A5FA" : "#2563EB"
                 onClicked: win.saveAndClose()
             }
             Button {
                 text: ctrl.strings["settings.unsaved.discard"] || "Discard"
+                highlighted: true
+                primaryColor: Theme.currentTheme.colors.systemCriticalColor
                 onClicked: win.discardAndClose()
             }
             Button {
                 text: ctrl.strings["settings.unsaved.cancel"] || "Cancel"
-                flat: true
                 onClicked: confirmDialog.close()
             }
         }

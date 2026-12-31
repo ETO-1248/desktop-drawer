@@ -30,7 +30,7 @@ _LOCALES_DIR = Path(__file__).resolve().parents[1] / "locales"
 
 # (id, 中文显示名兜底, 首选高度, 最小高度, 最大高度)
 _DEFAULT_CARDS: tuple[tuple[str, str, int, int, int], ...] = (
-    ("clock", "时间日期", 134, 104, 240),
+    ("clock", "时间日期", 142, 112, 240),
     ("dday", "倒计日", 94, 76, 200),
     ("weather", "天气", 92, 76, 200),
     ("schedule", "日程/课表", 118, 92, 260),

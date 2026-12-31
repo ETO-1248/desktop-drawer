@@ -28,8 +28,9 @@
   "demo.clock.month.9": "十月",
   "demo.clock.month.10": "十一月",
   "demo.clock.month.11": "十二月",
-  "demo.clock.ym": "{year} 年 {monthNumber} 月",
-  "demo.clock.day": "{day} 日",
+  "demo.clock.ym": "{year}年{monthNumber}月",
+  "demo.clock.day": "{day}日",
+  "demo.clock.lunarPrefix": "农历",
 
   "demo.dday.title": "距离期末考试还有",
   "demo.dday.value": "18 天",

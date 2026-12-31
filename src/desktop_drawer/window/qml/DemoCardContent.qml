@@ -72,14 +72,94 @@ Item {
         return value < 10 ? "0" + value : "" + value
     }
 
+    // 2020-2040 农历查表（基准日：2020-01-25 为农历正月初一）
+    readonly property var lunarTable: [
+        0x07954, 0x06aa0, 0x0ad50, 0x05b52, 0x04b60,
+        0x0a6e6, 0x0a4e0, 0x0d260, 0x0ea65, 0x0d530,
+        0x05aa0, 0x076a3, 0x096d0, 0x04afb, 0x04ad0,
+        0x0a4d0, 0x1d0b6, 0x0d250, 0x0d520, 0x0dd45,
+        0x0b5a0
+    ]
+
+    function formatLunarDate(dt) {
+        const y = dt.getFullYear()
+        if (y < 2020 || y > 2040)
+            return ""
+        const baseUtc = Date.UTC(2020, 0, 25)
+        const curUtc = Date.UTC(y, dt.getMonth(), dt.getDate())
+        let offset = Math.floor((curUtc - baseUtc) / 86400000)
+        if (offset < 0)
+            return ""
+
+        function leapMonth(year) { return root.lunarTable[year - 2020] & 0xf }
+        function leapDays(year) {
+            return leapMonth(year) ? ((root.lunarTable[year - 2020] & 0x10000) ? 30 : 29) : 0
+        }
+        function monthDays(year, month) {
+            return (root.lunarTable[year - 2020] & (0x10000 >> month)) ? 30 : 29
+        }
+        function yearDays(year) {
+            let sum = 348
+            const info = root.lunarTable[year - 2020]
+            for (let m = 0x8000; m > 0x8; m >>= 1) {
+                if (info & m) sum += 1
+            }
+            return sum + leapDays(year)
+        }
+
+        let ly = 2020
+        while (ly <= 2040) {
+            const yd = yearDays(ly)
+            if (offset < yd)
+                break
+            offset -= yd
+            ly += 1
+        }
+        if (ly > 2040)
+            return ""
+
+        const lmLeap = leapMonth(ly)
+        let isLeap = false
+        let lm = 1
+        while (lm <= 12) {
+            let md = 0
+            if (lmLeap > 0 && lm === lmLeap + 1 && !isLeap) {
+                lm -= 1
+                isLeap = true
+                md = leapDays(ly)
+            } else {
+                md = monthDays(ly, lm)
+            }
+            if (offset < md)
+                break
+            offset -= md
+            if (isLeap && lm === lmLeap)
+                isLeap = false
+            lm += 1
+        }
+
+        const ld = offset + 1
+        const lunarMonths = ["正", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "腊"]
+        const dayTens = ["初", "十", "廿", "三"]
+        const dayOnes = ["日", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"]
+        let dayText = ""
+        if (ld === 10) dayText = "初十"
+        else if (ld === 20) dayText = "二十"
+        else if (ld === 30) dayText = "三十"
+        else dayText = dayTens[Math.floor(ld / 10)] + dayOnes[ld % 10]
+
+        const prefix = root.t("demo.clock.lunarPrefix")
+        return (prefix ? prefix + " " : "") + (isLeap ? "闰" : "") + lunarMonths[lm - 1] + "月" + dayText
+    }
+
     readonly property string clockYearMonth: t("demo.clock.ym")
         .replace("{year}", String(now.getFullYear()))
         .replace("{monthNumber}", String(now.getMonth() + 1))
         .replace("{monthName}", monthNames[now.getMonth()])
+    readonly property string clockTime: pad2(now.getHours()) + ":" + pad2(now.getMinutes())
+    readonly property string clockLunar: formatLunarDate(now)
     readonly property string clockDateWeek: t("demo.clock.day").replace("{day}", String(now.getDate()))
-        + "  " + weekNames[now.getDay()]
-    readonly property string clockHour: pad2(now.getHours())
-    readonly property string clockMinute: pad2(now.getMinutes())
+        + " " + weekNames[now.getDay()]
 
     Timer {
         interval: 1000
@@ -95,68 +175,64 @@ Item {
         onTriggered: root.bannerIndex = (root.bannerIndex + 1) % root.bannerSlides.length
     }
 
-    // ---------- 时间日期（信息层级：最上年月 → 中间日期星期 → 最下大号时间） ----------
+    // ---------- 时间日期（参考图三段右对齐：上 年月 → 中 大号时间 → 下 农历 + 日期星期） ----------
     Item {
         id: clockArea
         anchors.fill: parent
         anchors.rightMargin: 24
         visible: root.cardId === "clock"
 
-        readonly property int ymSize: Math.max(11, Math.min(14, Math.round(height * 0.115)))
-        readonly property int dateSize: Math.max(15, Math.min(22, Math.round(height * 0.175)))
-        readonly property int timeSize: Math.max(32, Math.min(56, Math.round(height * 0.43)))
+        readonly property int ymSize: Math.max(13, Math.min(22, Math.round(height * 0.165)))
+        readonly property int timeSize: Math.max(32, Math.min(60, Math.round(height * 0.42)))
+        readonly property int dateSize: Math.max(15, Math.min(25, Math.round(height * 0.185)))
+        readonly property int lunarSize: Math.max(11, Math.min(16, Math.round(height * 0.125)))
 
         Column {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 1
+            spacing: 2
 
             Text {
                 anchors.right: parent.right
                 text: root.clockYearMonth
-                color: root.inkSoft
+                color: root.inkMuted
                 font.pixelSize: clockArea.ymSize
-                font.weight: Font.Medium
-                font.letterSpacing: 0.6
+                font.weight: Font.Normal
+                font.letterSpacing: 0.4
             }
 
             Text {
                 anchors.right: parent.right
-                text: root.clockDateWeek
-                color: root.inkMuted
-                font.pixelSize: clockArea.dateSize
-                font.weight: Font.DemiBold
-                font.letterSpacing: 0.3
+                text: root.clockTime
+                color: root.ink
+                font.pixelSize: clockArea.timeSize
+                font.weight: Font.Medium
+                font.letterSpacing: 0.8
+                lineHeight: 0.96
             }
 
             Row {
                 anchors.right: parent.right
-                spacing: 2
+                spacing: 12
 
                 Text {
-                    text: root.clockHour
-                    color: root.ink
-                    font.pixelSize: clockArea.timeSize
-                    font.bold: true
-                    lineHeight: 0.96
+                    visible: text !== ""
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 2
+                    text: root.clockLunar
+                    color: root.inkMuted
+                    font.pixelSize: clockArea.lunarSize
+                    font.weight: Font.Normal
                 }
 
                 Text {
-                    text: ":"
-                    color: root.accent
-                    font.pixelSize: clockArea.timeSize
-                    font.bold: true
-                    lineHeight: 0.96
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: -Math.round(clockArea.timeSize * 0.06)
-                }
-
-                Text {
-                    text: root.clockMinute
+                    id: dateWeekText
+                    anchors.bottom: parent.bottom
+                    text: root.clockDateWeek
                     color: root.ink
-                    font.pixelSize: clockArea.timeSize
-                    font.bold: true
-                    lineHeight: 0.96
+                    font.pixelSize: clockArea.dateSize
+                    font.weight: Font.Normal
+                    font.letterSpacing: 0.3
                 }
             }
         }
