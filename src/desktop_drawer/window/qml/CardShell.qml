@@ -308,13 +308,14 @@ Item {
             }
         }
 
-        // ---------- 底边调高把手（静止隐身，悬停渐显；使用全局屏幕坐标防抖动） ----------
+        // ---------- 调高把手（普通卡片在底边；最底部可见卡片改到顶部居中，避免贴近任务栏不好拖） ----------
         Item {
             id: resizeHandle
-            z: 10
-            anchors.left: card.left
-            anchors.right: card.right
-            anchors.bottom: card.bottom
+            readonly property bool onTop: !root.canMoveDown
+            z: onTop ? 7 : 10
+            x: onTop ? Math.round((card.width - width) / 2) : 0
+            y: onTop ? 0 : (card.height - height)
+            width: onTop ? 108 : card.width
             height: 12
 
             Rectangle {
@@ -355,8 +356,11 @@ Item {
                     if (!pressed)
                         return
                     const currentGlobalY = mapToGlobal(mouse.x, mouse.y).y
+                    const delta = resizeHandle.onTop
+                        ? (startGlobalY - currentGlobalY)
+                        : (currentGlobalY - startGlobalY)
                     const next = Math.round(
-                        Math.max(root.minHeight, Math.min(root.maxHeight, startHeight + (currentGlobalY - startGlobalY)))
+                        Math.max(root.minHeight, Math.min(root.maxHeight, startHeight + delta))
                     )
                     if (next !== root.liveHeight)
                         root.liveHeight = next

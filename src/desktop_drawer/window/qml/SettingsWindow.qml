@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls as QQC
 import QtQuick.Layouts
 import RinUI
 
@@ -324,18 +325,11 @@ FluentWindow {
     // RinUI 原生 Windows 11 模态确认弹窗（配合关闭时的红色警告 Toast 一起出现）
     Dialog {
         id: confirmDialog
-        width: 480
-        padding: 28
-        topPadding: 26
-        bottomPadding: 24
         title: ctrl.strings["settings.unsaved.title"] || ""
         modal: true
 
         Text {
             Layout.fillWidth: true
-            Layout.preferredWidth: 424
-            topPadding: 4
-            bottomPadding: 10
             typography: Typography.Body
             wrapMode: Text.Wrap
             color: Theme.currentTheme.colors.textSecondaryColor
@@ -343,20 +337,65 @@ FluentWindow {
         }
 
         footer: DialogButtonBox {
-            Button {
+            QQC.Button {
+                id: saveCloseBtn
                 text: ctrl.strings["settings.unsaved.saveClose"] || "Save & Close"
-                highlighted: true
-                primaryColor: ctrl.darkTheme ? "#60A5FA" : "#2563EB"
+                implicitWidth: Math.max(saveCloseLabel.implicitWidth + 28, 92)
+                implicitHeight: 32
+                hoverEnabled: true
                 onClicked: win.saveAndClose()
+
+                background: Rectangle {
+                    radius: Theme.currentTheme.appearance.buttonRadius
+                    color: saveCloseBtn.pressed
+                        ? "#1E40AF"
+                        : (saveCloseBtn.hovered ? "#1D4ED8" : "#2563EB")
+                    border.width: 1
+                    border.color: "#1D4ED8"
+
+                    Behavior on color { ColorAnimation { duration: 120 } }
+                }
+
+                contentItem: Text {
+                    id: saveCloseLabel
+                    text: saveCloseBtn.text
+                    typography: Typography.Body
+                    color: "#FFFFFF"
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
             }
-            Button {
+            QQC.Button {
+                id: discardBtn
                 text: ctrl.strings["settings.unsaved.discard"] || "Discard"
-                highlighted: true
-                primaryColor: Theme.currentTheme.colors.systemCriticalColor
+                implicitWidth: Math.max(discardLabel.implicitWidth + 28, 84)
+                implicitHeight: 32
+                hoverEnabled: true
                 onClicked: win.discardAndClose()
+
+                background: Rectangle {
+                    radius: Theme.currentTheme.appearance.buttonRadius
+                    color: discardBtn.pressed
+                        ? "#991B1B"
+                        : (discardBtn.hovered ? "#B91C1C" : "#DC2626")
+                    border.width: 1
+                    border.color: "#B91C1C"
+
+                    Behavior on color { ColorAnimation { duration: 120 } }
+                }
+
+                contentItem: Text {
+                    id: discardLabel
+                    text: discardBtn.text
+                    typography: Typography.Body
+                    color: "#FFFFFF"
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
             }
             Button {
                 text: ctrl.strings["settings.unsaved.cancel"] || "Cancel"
+                flat: true
                 onClicked: confirmDialog.close()
             }
         }

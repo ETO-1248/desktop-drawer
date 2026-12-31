@@ -238,22 +238,26 @@ Item {
         }
     }
 
-    // ---------- 倒计日（卡片内水平垂直真居中） ----------
+    // ---------- 倒计日（卡片内水平垂直真居中，字号随卡片高度自适应） ----------
     Item {
+        id: ddayArea
         anchors.fill: parent
         anchors.leftMargin: 22
         anchors.rightMargin: 22
         visible: root.cardId === "dday"
 
+        readonly property int titleSize: Math.max(11, Math.min(20, Math.round(height * 0.19)))
+        readonly property int valueSize: Math.max(22, Math.min(52, Math.round(height * 0.42)))
+
         Column {
             anchors.centerIn: parent
-            spacing: 3
+            spacing: Math.max(2, Math.round(ddayArea.height * 0.04))
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.t("demo.dday.title")
                 color: root.inkMuted
-                font.pixelSize: 13
+                font.pixelSize: ddayArea.titleSize
                 font.weight: Font.Medium
             }
 
@@ -261,41 +265,48 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.t("demo.dday.value")
                 color: root.accent
-                font.pixelSize: 28
+                font.pixelSize: ddayArea.valueSize
                 font.bold: true
+                lineHeight: 1.0
             }
         }
     }
 
-    // ---------- 天气（清爽居中 + 暖色晴天点缀） ----------
+    // ---------- 天气（清爽居中 + 暖色晴天点缀，字号随卡片高度自适应） ----------
     Item {
+        id: weatherArea
         anchors.fill: parent
         anchors.leftMargin: 22
         anchors.rightMargin: 22
         visible: root.cardId === "weather"
 
+        readonly property int citySize: Math.max(11, Math.min(20, Math.round(height * 0.19)))
+        readonly property int tempSize: Math.max(20, Math.min(48, Math.round(height * 0.37)))
+        readonly property int condSize: Math.max(13, Math.min(26, Math.round(height * 0.22)))
+        readonly property int dotSize: Math.max(8, Math.min(16, Math.round(height * 0.15)))
+
         Column {
             anchors.centerIn: parent
-            spacing: 4
+            spacing: Math.max(2, Math.round(weatherArea.height * 0.05))
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.t("demo.weather.city")
                 color: root.inkMuted
-                font.pixelSize: 13
+                font.pixelSize: weatherArea.citySize
                 font.weight: Font.Medium
                 font.letterSpacing: 0.5
             }
 
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 8
+                spacing: Math.max(6, Math.round(weatherArea.height * 0.11))
 
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 10
-                    height: 10
-                    radius: 5
+                    width: weatherArea.dotSize
+                    height: weatherArea.dotSize
+                    radius: width / 2
                     color: "#F59E0B"
                 }
 
@@ -303,7 +314,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.t("demo.weather.temperature")
                     color: root.ink
-                    font.pixelSize: 24
+                    font.pixelSize: weatherArea.tempSize
                     font.bold: true
                 }
 
@@ -311,7 +322,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.t("demo.weather.condition")
                     color: root.inkMuted
-                    font.pixelSize: 15
+                    font.pixelSize: weatherArea.condSize
                     font.weight: Font.Medium
                 }
             }
@@ -398,6 +409,7 @@ Item {
         id: bannerArea
         anchors.fill: parent
         anchors.rightMargin: 24
+        clip: true
         visible: root.cardId === "banner"
 
         HoverHandler {
@@ -411,8 +423,8 @@ Item {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.topMargin: 2
-            anchors.bottom: bannerBottom.top
-            anchors.bottomMargin: 4
+            anchors.bottom: bannerBottom.visible ? bannerBottom.top : parent.bottom
+            anchors.bottomMargin: bannerBottom.visible ? 4 : 2
 
             Rectangle {
                 id: quoteBar
@@ -551,6 +563,7 @@ Item {
 
         Item {
             id: bannerBottom
+            visible: bannerArea.height >= 44
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom

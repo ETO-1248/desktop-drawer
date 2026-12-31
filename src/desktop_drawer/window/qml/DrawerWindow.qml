@@ -12,6 +12,7 @@ Window {
     title: ctrl.strings["app.title"] || "DeskDrawer"
 
     property bool cardResizing: false
+    property bool foldAnimating: false
     property bool hostMaskUnlocked: false
 
     onClosing: Qt.quit()
@@ -26,9 +27,9 @@ Window {
         return count
     }
 
-    // 把所有可见卡片/标签的实际矩形交给宿主，用于精确窗口 mask（避免重建中或拖拽中裁切下方卡片）。
+    // 把所有可见卡片/标签的实际矩形交给宿主，用于精确窗口 mask（避免重建中、拖拽中或折叠动画中裁切卡片）。
     function pushShape() {
-        if (win.cardResizing)
+        if (win.cardResizing || win.foldAnimating)
             return
 
         const totalCards = ctrl.cards ? ctrl.cards.length : 0
@@ -97,12 +98,21 @@ Window {
     }
 
     function scheduleShape(delayMs) {
-        if (win.cardResizing)
+        if (win.cardResizing || win.foldAnimating)
             return
         const nextInterval = (delayMs === undefined) ? 35 : delayMs
-        if (!shapeTimer.running || nextInterval > shapeTimer.interval)
+        if (!shapeTimer.running) {
             shapeTimer.interval = nextInterval
-        shapeTimer.restart()
+            shapeTimer.start()
+        }
+    }
+
+    function beginFoldTransition() {
+        win.foldAnimating = true
+        win.hostMaskUnlocked = true
+        shapeTimer.stop()
+        host.setResizing(true)
+        foldSettleTimer.restart()
     }
 
     function refreshLayout(resetScroll) {
@@ -129,8 +139,7 @@ Window {
                     break
                 }
             }
-            win.scheduleShape(35)
-            foldSettleTimer.restart()
+            win.beginFoldTransition()
         }
     }
 
@@ -160,6 +169,7 @@ Window {
         interval: 340
         repeat: false
         onTriggered: {
+            win.foldAnimating = false
             win.clampScroll()
             win.pushShape()
         }
