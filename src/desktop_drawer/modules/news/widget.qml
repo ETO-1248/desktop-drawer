@@ -1,6 +1,7 @@
 import QtQuick
+import RinUI as Rin
 
-// 官方资讯/公告模块卡片视图（按级别色标显示，超高时支持纵向滑动）
+// 官方资讯/公告模块卡片视图（按级别色标显示，多页时支持轮换与轻巧翻页）
 Item {
     id: root
 
@@ -9,9 +10,11 @@ Item {
     property var translations: ({})
 
     readonly property color ink: colors ? colors.ink : "#0F172A"
+    readonly property color inkMuted: colors ? colors.inkMuted : "#475569"
     readonly property color inkSoft: colors ? colors.inkSoft : "#94A3B8"
     readonly property color accent: colors ? colors.accent : "#2563EB"
     readonly property color accentSoft: colors ? colors.accentSoft : "#1A2563EB"
+    readonly property color surfaceSubtle: colors ? colors.surfaceSubtle : "#F0F4F8FB"
     readonly property color okBg: colors ? colors.okBg : "#1A10B981"
     readonly property color okInk: colors ? colors.okInk : "#059669"
     readonly property color warnBg: colors ? colors.warnBg : "#20F59E0B"
@@ -20,6 +23,8 @@ Item {
     readonly property color dangerInk: colors ? colors.dangerInk : "#DC2626"
 
     readonly property var newsList: bridge ? bridge.visibleItems : []
+    readonly property int pageCount: bridge ? bridge.pageCount : 1
+    readonly property int pageIndex: bridge ? bridge.pageIndex : 0
 
     function tagBgFor(level) {
         if (level === "success") return root.okBg
@@ -42,9 +47,14 @@ Item {
     }
 
     Item {
+        id: newsArea
         anchors.fill: parent
         anchors.rightMargin: 24
         clip: true
+
+        HoverHandler {
+            id: newsHover
+        }
 
         Text {
             visible: root.newsList.length === 0
@@ -57,7 +67,11 @@ Item {
         Flickable {
             id: newsFlick
             visible: root.newsList.length > 0
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: pagerRow.visible ? pagerRow.top : parent.bottom
+            anchors.bottomMargin: pagerRow.visible ? 4 : 0
             clip: true
             contentWidth: width
             contentHeight: Math.max(height, newsColumn.implicitHeight)
@@ -114,6 +128,75 @@ Item {
                             font.pixelSize: 12
                             lineHeight: 1.32
                         }
+                    }
+                }
+            }
+        }
+
+        // 多页时底部轻巧翻页与页码
+        Item {
+            id: pagerRow
+            visible: root.pageCount > 1 && newsArea.height >= 48
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 18
+
+            Text {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                text: (root.pageIndex + 1) + " / " + root.pageCount
+                color: root.inkSoft
+                font.pixelSize: 10
+            }
+
+            Row {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+                opacity: newsHover.hovered ? 1.0 : 0.4
+
+                Behavior on opacity { NumberAnimation { duration: 140 } }
+
+                Rectangle {
+                    width: 18
+                    height: 18
+                    radius: 6
+                    color: prevMouse.containsMouse ? root.accentSoft : root.surfaceSubtle
+
+                    Rin.IconWidget {
+                        anchors.centerIn: parent
+                        icon: "ic_fluent_chevron_left_20_regular"
+                        size: 11
+                        color: prevMouse.containsMouse ? root.accent : root.inkMuted
+                    }
+                    MouseArea {
+                        id: prevMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: if (root.bridge) root.bridge.prevPage()
+                    }
+                }
+
+                Rectangle {
+                    width: 18
+                    height: 18
+                    radius: 6
+                    color: nextMouse.containsMouse ? root.accentSoft : root.surfaceSubtle
+
+                    Rin.IconWidget {
+                        anchors.centerIn: parent
+                        icon: "ic_fluent_chevron_right_20_regular"
+                        size: 11
+                        color: nextMouse.containsMouse ? root.accent : root.inkMuted
+                    }
+                    MouseArea {
+                        id: nextMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: if (root.bridge) root.bridge.nextPage()
                     }
                 }
             }

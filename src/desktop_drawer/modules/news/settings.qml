@@ -3,19 +3,42 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import RinUI
 
-// 官方资讯/公告模块总控设置片段（由 DrawerDetailPage Loader 注入 bridge）
+// 官方资讯/公告模块总控设置片段（含多页自动轮换与可自定义轮换间隔）
 Column {
     id: root
 
     property var bridge: null
-    spacing: 4
-
+    property bool syncingControls: false
     readonly property var levelKeys: ["info", "success", "warning", "urgent"]
+    readonly property var rotatePresetSecs: [30, 60, 900, 1800, 3600, 43200, 86400]
+    spacing: 4
 
     function t(key, fallback) {
         if (root.bridge && root.bridge.strings && root.bridge.strings[key] !== undefined)
             return root.bridge.strings[key]
         return fallback
+    }
+
+    function presetIndexFor(sec) {
+        var idx = rotatePresetSecs.indexOf(sec)
+        return idx >= 0 ? idx : rotatePresetSecs.length
+    }
+
+    function syncControls() {
+        if (!root.bridge)
+            return
+        syncingControls = true
+        intervalSpin.value = root.bridge.rotateIntervalSec
+        syncingControls = false
+    }
+
+    Component.onCompleted: syncControls()
+    onBridgeChanged: syncControls()
+
+    Connections {
+        target: root.bridge
+        ignoreUnknownSignals: true
+        function onConfigChanged() { root.syncControls() }
     }
 
     Text {
@@ -43,6 +66,70 @@ Column {
             typography: Typography.Caption
             color: Theme.currentTheme.colors.textSecondaryColor
             text: (root.bridge ? root.bridge.maxVisible : 3) + root.t("news.settings.countUnit", "")
+        }
+    }
+
+    SettingCard {
+        width: parent.width
+        icon.name: "ic_fluent_arrow_sort_20_regular"
+        title: root.t("news.settings.autoRotate", "Auto-cycle announcements")
+        description: root.t("news.settings.autoRotateDesc", "")
+
+        Switch {
+            checked: root.bridge ? root.bridge.autoRotate : false
+            checkedText: ""
+            uncheckedText: ""
+            onToggled: if (root.bridge) root.bridge.setAutoRotate(checked)
+        }
+    }
+
+    SettingCard {
+        width: parent.width
+        icon.name: "ic_fluent_clock_20_regular"
+        title: root.t("news.settings.rotateInterval", "Rotation interval")
+        description: root.t("news.settings.rotateIntervalDesc", "")
+
+        RowLayout {
+            spacing: 8
+
+            ComboBox {
+                Layout.preferredWidth: 120
+                model: [
+                    "30s",
+                    "1min",
+                    "15min",
+                    "30min",
+                    "1h",
+                    "12h",
+                    "24h",
+                    root.t("news.settings.custom", "Custom")
+                ]
+                currentIndex: root.presetIndexFor(root.bridge ? root.bridge.rotateIntervalSec : 30)
+                onActivated: (index) => {
+                    if (root.bridge && index < root.rotatePresetSecs.length)
+                        root.bridge.setRotateIntervalSec(root.rotatePresetSecs[index])
+                }
+            }
+
+            SpinBox {
+                id: intervalSpin
+                Layout.preferredWidth: 124
+                from: 5
+                to: 86400
+                stepSize: 5
+                editable: true
+                value: root.bridge ? root.bridge.rotateIntervalSec : 30
+                onValueModified: {
+                    if (!root.syncingControls && root.bridge)
+                        root.bridge.setRotateIntervalSec(value)
+                }
+            }
+
+            Text {
+                typography: Typography.Caption
+                color: Theme.currentTheme.colors.textSecondaryColor
+                text: root.t("news.settings.secondsUnit", "s")
+            }
         }
     }
 

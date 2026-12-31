@@ -27,8 +27,13 @@ class ClockLunarTest(unittest.TestCase):
     def test_known_lunar_dates(self) -> None:
         self.assertEqual(format_lunar_date(datetime(2025, 1, 29)), "农历 正月初一")
         self.assertEqual(format_lunar_date(datetime(2026, 2, 17)), "农历 正月初一")
-        self.assertEqual(format_lunar_date(datetime(2026, 12, 31)), "农历 十一月廿三")
-        self.assertEqual(format_lunar_date(datetime(2027, 1, 1)), "农历 十一月廿四")
+        self.assertEqual(format_lunar_date(datetime(2026, 12, 31)), "农历 冬月廿三")
+        self.assertEqual(format_lunar_date(datetime(2027, 1, 1)), "农历 冬月廿四")
+        self.assertEqual(format_lunar_date(datetime(2027, 1, 20)), "农历 腊月十三")
+        self.assertEqual(
+            format_lunar_date(datetime(2027, 1, 20), prefix="農曆", traditional=True),
+            "農曆 臘月十三",
+        )
         self.assertEqual(format_lunar_date(datetime(2027, 2, 6)), "农历 正月初一")
         self.assertEqual(format_lunar_date(datetime(2028, 1, 26)), "农历 正月初一")
 
@@ -110,7 +115,7 @@ class ClockHostAndFormatterTest(unittest.TestCase):
         self.assertEqual(zh_default.year_month, "2027年1月")
         self.assertEqual(zh_default.time_text, "12:29")
         self.assertEqual(zh_default.ampm_text, "")
-        self.assertEqual(zh_default.lunar_text, "农历 十一月廿四")
+        self.assertEqual(zh_default.lunar_text, "农历 冬月廿四")
         self.assertEqual(zh_default.date_week_text, "1日 周五")
 
         # 精确到秒 + 12小时制 + 关闭农历
@@ -123,6 +128,17 @@ class ClockHostAndFormatterTest(unittest.TestCase):
         self.assertEqual(zh_12h_sec.time_text, "03:05:09")
         self.assertEqual(zh_12h_sec.ampm_text, "下午")
         self.assertEqual(zh_12h_sec.lunar_text, "")
+
+        # 切换繁體中文与日本語
+        locales.set_language("zh_TW")
+        tw_state = format_clock_state(datetime(2027, 1, 20, 9, 30, 0), DEFAULT_CLOCK_CONFIG, ctx.tr)
+        self.assertEqual(tw_state.lunar_text, "農曆 臘月十三")
+        self.assertEqual(tw_state.date_week_text, "20日 週三")
+
+        locales.set_language("ja_JP")
+        ja_state = format_clock_state(datetime(2027, 1, 1, 15, 5, 9), {"use_24_hour": False, "show_lunar": False}, ctx.tr)
+        self.assertEqual(ja_state.ampm_text, "午後")
+        self.assertEqual(ja_state.date_week_text, "1日 金")
 
         # 切换英文
         locales.set_language("en_US")

@@ -32,7 +32,7 @@ def default_dday_config(today: date | None = None) -> dict[str, Any]:
         "active_id": "default",
         "show_target_date": False,
         "auto_rotate": False,
-        "rotate_interval_sec": 10,
+        "rotate_interval_sec": 30,
         "items": [
             {
                 "id": "default",
@@ -90,9 +90,9 @@ def normalize_dday_config(
         active_id = items[0]["id"]
 
     try:
-        interval_sec = max(3, min(120, int(source.get("rotate_interval_sec", 10))))
+        interval_sec = max(5, min(86400, int(source.get("rotate_interval_sec", 30))))
     except (TypeError, ValueError):
-        interval_sec = 10
+        interval_sec = 30
 
     return {
         "schema_version": 1,

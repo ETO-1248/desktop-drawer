@@ -1,7 +1,7 @@
 import QtQuick
 import RinUI as Rin
 
-// 官方倒计日模块卡片视图（居中自适应字号 + 多事件切换）
+// 官方倒计日模块卡片视图（正常前景天数字体 + 加粗事件标题 + 多事件切换）
 Item {
     id: root
 
@@ -9,11 +9,11 @@ Item {
     property var colors
     property var translations: ({})
 
+    readonly property color ink: colors ? colors.ink : "#0F172A"
     readonly property color inkMuted: colors ? colors.inkMuted : "#475569"
     readonly property color inkSoft: colors ? colors.inkSoft : "#94A3B8"
     readonly property color accent: colors ? colors.accent : "#2563EB"
     readonly property color accentSoft: colors ? colors.accentSoft : "#1A2563EB"
-    readonly property color okInk: colors ? colors.okInk : "#059669"
     readonly property color surfaceSubtle: colors ? colors.surfaceSubtle : "#F0F4F8FB"
 
     Item {
@@ -22,7 +22,7 @@ Item {
         anchors.leftMargin: 22
         anchors.rightMargin: 22
 
-        readonly property int titleSize: Math.max(11, Math.min(20, Math.round(height * 0.19)))
+        readonly property int titleSize: Math.max(12, Math.min(20, Math.round(height * 0.19)))
         readonly property int valueSize: Math.max(22, Math.min(52, Math.round(height * 0.42)))
         readonly property int subSize: Math.max(10, Math.min(14, Math.round(height * 0.13)))
 
@@ -37,15 +37,15 @@ Item {
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.bridge ? root.bridge.titleText : ""
-                color: root.inkMuted
+                color: root.ink
                 font.pixelSize: ddayArea.titleSize
-                font.weight: Font.Medium
+                font.bold: true
             }
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.bridge ? root.bridge.valueText : ""
-                color: (root.bridge && root.bridge.isToday) ? root.okInk : root.accent
+                color: root.ink
                 font.pixelSize: ddayArea.valueSize
                 font.bold: true
                 lineHeight: 1.0
@@ -57,7 +57,6 @@ Item {
                 text: root.bridge ? root.bridge.subtitleText : ""
                 color: root.inkSoft
                 font.pixelSize: ddayArea.subSize
-                font.family: "Consolas"
             }
         }
 

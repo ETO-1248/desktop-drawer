@@ -100,6 +100,11 @@ class ClockBridge(QObject):
         self.stringsChanged.emit()
         self._refresh_display()
 
+    def refresh_time(self) -> None:
+        """时间来源或 NTP 偏移变化后立即刷新显示并重排定时器。"""
+        self._refresh_display()
+        self._schedule_next_tick()
+
     def collect_draft(self) -> dict[str, Any]:
         return dict(self._config)
 

@@ -1,6 +1,6 @@
 """文字/标语模块 QML 桥接对象（BannerBridge）。
 
-- 管理多条 Markdown 标语、自动换行/横向滚动模式、字号、颜色、系统字体与轮换间隔。
+- 每条 Markdown 标语支持独立的换行/滚动模式、正文字号与文字颜色配置。
 - 外链点击经 is_safe_banner_url 校验，仅允许 http/https。
 """
 
@@ -15,6 +15,7 @@ from PySide6.QtGui import QDesktopServices, QFontDatabase
 from desktop_drawer.contracts.plugin import HostContext
 
 from .model import (
+    DEFAULT_FONT_SIZE,
     MAX_FONT_SIZE,
     MIN_FONT_SIZE,
     VALID_COLOR_PRESETS,
@@ -62,7 +63,7 @@ class BannerBridge(QObject):
     def _discover_fonts() -> list[str]:
         try:
             families = sorted(set(QFontDatabase.families()))
-            return [""] + families[:120]
+            return [""] + families[:150]
         except Exception:
             return [""]
 
@@ -72,6 +73,19 @@ class BannerBridge(QObject):
             self._current_index = 0
         else:
             self._current_index = max(0, min(self._current_index, total - 1))
+
+    def _active_slide(self) -> dict[str, Any]:
+        slides = self._config["slides"]
+        if not slides:
+            return {
+                "id": "",
+                "text": "",
+                "overflow_mode": "wrap",
+                "font_size": DEFAULT_FONT_SIZE,
+                "color_preset": "theme",
+            }
+        self._clamp_index()
+        return slides[self._current_index]
 
     def refresh_locale(self) -> None:
         self._strings = self._collect_strings()
@@ -100,21 +114,33 @@ class BannerBridge(QObject):
     def strings(self) -> dict[str, str]:
         return dict(self._strings)
 
-    @Property(str, notify=configChanged)
-    def overflowMode(self) -> str:
-        return str(self._config["overflow_mode"])
+    @Property(str, notify=slideChanged)
+    def activeOverflowMode(self) -> str:
+        return str(self._active_slide().get("overflow_mode", "wrap"))
 
-    @Property(int, notify=configChanged)
+    @Property(int, notify=slideChanged)
+    def activeFontSize(self) -> int:
+        return int(self._active_slide().get("font_size", DEFAULT_FONT_SIZE))
+
+    @Property(str, notify=slideChanged)
+    def activeColorPreset(self) -> str:
+        return str(self._active_slide().get("color_preset", "theme"))
+
+    @Property(str, notify=slideChanged)
+    def overflowMode(self) -> str:
+        return self.activeOverflowMode
+
+    @Property(int, notify=slideChanged)
     def fontSize(self) -> int:
-        return int(self._config["font_size"])
+        return self.activeFontSize
+
+    @Property(str, notify=slideChanged)
+    def colorPreset(self) -> str:
+        return self.activeColorPreset
 
     @Property(int, notify=configChanged)
     def rotateIntervalSec(self) -> int:
         return int(self._config["rotate_interval_sec"])
-
-    @Property(str, notify=configChanged)
-    def colorPreset(self) -> str:
-        return str(self._config["color_preset"])
 
     @Property(str, notify=configChanged)
     def fontFamily(self) -> str:
@@ -132,6 +158,9 @@ class BannerBridge(QObject):
                 {
                     "id": slide["id"],
                     "text": slide["text"],
+                    "overflowMode": slide.get("overflow_mode", "wrap"),
+                    "fontSize": int(slide.get("font_size", DEFAULT_FONT_SIZE)),
+                    "colorPreset": slide.get("color_preset", "theme"),
                     "index": idx,
                 }
             )
@@ -147,11 +176,7 @@ class BannerBridge(QObject):
 
     @Property(str, notify=slideChanged)
     def activeMarkdown(self) -> str:
-        slides = self._config["slides"]
-        if not slides:
-            return ""
-        self._clamp_index()
-        return str(slides[self._current_index]["text"])
+        return str(self._active_slide().get("text", ""))
 
     @Property(str, notify=slideChanged)
     def activeSingleLine(self) -> str:
@@ -185,45 +210,14 @@ class BannerBridge(QObject):
             self._current_index = clamped
             self.slideChanged.emit()
 
-    @Slot(str)
-    def setOverflowMode(self, mode: str) -> None:
-        value = mode if mode in VALID_OVERFLOW_MODES else "wrap"
-        if self._config["overflow_mode"] == value:
-            return
-        self._config["overflow_mode"] = value
-        self.configChanged.emit()
-        self.draftChanged.emit()
-
-    @Slot()
-    def toggleOverflowMode(self) -> None:
-        next_mode = "wrap" if self._config["overflow_mode"] == "scroll" else "scroll"
-        self.setOverflowMode(next_mode)
-
-    @Slot(int)
-    def setFontSize(self, size: int) -> None:
-        clamped = max(MIN_FONT_SIZE, min(MAX_FONT_SIZE, int(size)))
-        if self._config["font_size"] == clamped:
-            return
-        self._config["font_size"] = clamped
-        self.configChanged.emit()
-        self.draftChanged.emit()
-
     @Slot(int)
     def setRotateIntervalSec(self, sec: int) -> None:
         val = int(sec)
         if val != 0:
-            val = max(3, min(30, val))
+            val = max(3, min(86400, val))
         if self._config["rotate_interval_sec"] == val:
             return
         self._config["rotate_interval_sec"] = val
-        self.configChanged.emit()
-        self.draftChanged.emit()
-
-    @Slot(str)
-    def setColorPreset(self, preset: str) -> None:
-        if preset not in VALID_COLOR_PRESETS or self._config["color_preset"] == preset:
-            return
-        self._config["color_preset"] = preset
         self.configChanged.emit()
         self.draftChanged.emit()
 
@@ -249,6 +243,44 @@ class BannerBridge(QObject):
             self.slideChanged.emit()
         self.draftChanged.emit()
 
+    @Slot(int, str)
+    def updateSlideOverflowMode(self, index: int, mode: str) -> None:
+        slides = self._config["slides"]
+        if not (0 <= index < len(slides)):
+            return
+        val = mode if mode in VALID_OVERFLOW_MODES else "wrap"
+        if slides[index].get("overflow_mode") == val:
+            return
+        slides[index]["overflow_mode"] = val
+        if index == self._current_index:
+            self.slideChanged.emit()
+        self.draftChanged.emit()
+
+    @Slot(int, int)
+    def updateSlideFontSize(self, index: int, size: int) -> None:
+        slides = self._config["slides"]
+        if not (0 <= index < len(slides)):
+            return
+        clamped = max(MIN_FONT_SIZE, min(MAX_FONT_SIZE, int(size)))
+        if slides[index].get("font_size") == clamped:
+            return
+        slides[index]["font_size"] = clamped
+        if index == self._current_index:
+            self.slideChanged.emit()
+        self.draftChanged.emit()
+
+    @Slot(int, str)
+    def updateSlideColorPreset(self, index: int, preset: str) -> None:
+        slides = self._config["slides"]
+        if not (0 <= index < len(slides)) or preset not in VALID_COLOR_PRESETS:
+            return
+        if slides[index].get("color_preset") == preset:
+            return
+        slides[index]["color_preset"] = preset
+        if index == self._current_index:
+            self.slideChanged.emit()
+        self.draftChanged.emit()
+
     @Slot(str)
     def addSlide(self, text: str = "") -> None:
         slides = self._config["slides"]
@@ -256,6 +288,9 @@ class BannerBridge(QObject):
             {
                 "id": uuid.uuid4().hex[:8],
                 "text": str(text) if text else self._ctx.tr("banner.default.1"),
+                "overflow_mode": "wrap",
+                "font_size": DEFAULT_FONT_SIZE,
+                "color_preset": "theme",
             }
         )
         self._current_index = len(slides) - 1

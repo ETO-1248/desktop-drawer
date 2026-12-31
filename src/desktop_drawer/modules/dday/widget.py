@@ -1,7 +1,7 @@
 """倒计日模块 QML 桥接对象（DdayBridge）。
 
 - 跨午夜单次定时器自动刷新天数，无需高频轮询。
-- 支持多事件增删改、切换当前展示事件、正/倒数模式与自动轮换。
+- 支持多事件增删改、切换当前展示事件、正/倒数模式与可配置轮换周期（5s - 24h）。
 """
 
 from __future__ import annotations
@@ -96,14 +96,14 @@ class DdayBridge(QObject):
         now = self._current_datetime()
         next_day = (now + timedelta(days=1)).replace(hour=0, minute=0, second=1, microsecond=0)
         delay_ms = max(1000, int((next_day - now).total_seconds() * 1000))
-        # Qt QTimer 单次上限约 24 天；一天最多 86_400_000 ms，安全范围内
         self._midnight_timer.start(delay_ms)
 
     def _sync_rotate_timer(self) -> None:
         if QCoreApplication.instance() is None:
             return
         if self._config["auto_rotate"] and len(self._config["items"]) > 1:
-            self._rotate_timer.start(int(self._config["rotate_interval_sec"]) * 1000)
+            interval_ms = max(5000, min(86_400_000, int(self._config["rotate_interval_sec"]) * 1000))
+            self._rotate_timer.start(interval_ms)
         else:
             self._rotate_timer.stop()
 
@@ -115,6 +115,11 @@ class DdayBridge(QObject):
         self._strings = self._collect_strings()
         self.stringsChanged.emit()
         self._refresh_display()
+        self.configChanged.emit()
+
+    def refresh_time(self) -> None:
+        self._refresh_display()
+        self._schedule_midnight()
         self.configChanged.emit()
 
     def collect_draft(self) -> dict[str, Any]:
@@ -188,6 +193,10 @@ class DdayBridge(QObject):
     @Property(bool, notify=configChanged)
     def autoRotate(self) -> bool:
         return bool(self._config["auto_rotate"])
+
+    @Property(int, notify=configChanged)
+    def rotateIntervalSec(self) -> int:
+        return int(self._config["rotate_interval_sec"])
 
     @Property(int, notify=configChanged)
     def eventCount(self) -> int:
@@ -301,19 +310,34 @@ class DdayBridge(QObject):
         self._sync_rotate_timer()
         self.draftChanged.emit()
 
+    @Slot(int)
+    def setRotateIntervalSec(self, seconds: int) -> None:
+        clamped = max(5, min(86400, int(seconds)))
+        if self._config["rotate_interval_sec"] == clamped:
+            return
+        self._config["rotate_interval_sec"] = clamped
+        self.configChanged.emit()
+        self._sync_rotate_timer()
+        self.draftChanged.emit()
+
     @Slot(str, str)
     def addEvent(self, title: str, raw_date: str) -> None:
+        self.addEventWithMode(title, raw_date, "auto")
+
+    @Slot(str, str, str)
+    def addEventWithMode(self, title: str, raw_date: str, mode: str) -> None:
         parsed = parse_iso_date(raw_date)
         target = parsed.isoformat() if parsed is not None else (
             self._current_datetime().date() + timedelta(days=30)
         ).isoformat()
+        clean_mode = mode if mode in VALID_MODES else "auto"
         new_id = uuid.uuid4().hex[:8]
         self._config["items"].append(
             {
                 "id": new_id,
                 "title": str(title or "").strip() or self._ctx.tr("dday.defaultTitle"),
                 "target_date": target,
-                "mode": "auto",
+                "mode": clean_mode,
             }
         )
         self._config["active_id"] = new_id

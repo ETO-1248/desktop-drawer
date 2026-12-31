@@ -40,7 +40,7 @@ _LUNAR_INFO: tuple[int, ...] = (
     0x0B5A0,  # 2040
 )
 
-_MONTH_NAMES: tuple[str, ...] = (
+_MONTH_NAMES_SC: tuple[str, ...] = (
     "正",
     "二",
     "三",
@@ -51,8 +51,22 @@ _MONTH_NAMES: tuple[str, ...] = (
     "八",
     "九",
     "十",
-    "十一",
+    "冬",
     "腊",
+)
+_MONTH_NAMES_TC: tuple[str, ...] = (
+    "正",
+    "二",
+    "三",
+    "四",
+    "五",
+    "六",
+    "七",
+    "八",
+    "九",
+    "十",
+    "冬",
+    "臘",
 )
 _DAY_TENS: tuple[str, ...] = ("初", "十", "廿", "三")
 _DAY_ONES: tuple[str, ...] = ("日", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十")
@@ -93,8 +107,13 @@ def _format_lunar_day(day: int) -> str:
     return _DAY_TENS[day // 10] + _DAY_ONES[day % 10]
 
 
-def format_lunar_date(target: date | datetime, *, prefix: str = "农历") -> str:
-    """将公历日期格式化为农历月日（如 ``农历 十一月廿四``）；超范围时返回空串。"""
+def format_lunar_date(
+    target: date | datetime,
+    *,
+    prefix: str = "农历",
+    traditional: bool = False,
+) -> str:
+    """将公历日期格式化为农历月日（如 ``农历 冬月廿四`` / ``農曆 臘月廿八``）；超范围时返回空串。"""
     day_val = target.date() if isinstance(target, datetime) else target
     if day_val.year < _LUNAR_MIN_YEAR or day_val.year > _LUNAR_MAX_YEAR:
         return ""
@@ -134,6 +153,8 @@ def format_lunar_date(target: date | datetime, *, prefix: str = "农历") -> str
     if not (1 <= lunar_month <= 12 and 1 <= lunar_day <= 30):
         return ""
 
-    body = f"{'闰' if is_leap else ''}{_MONTH_NAMES[lunar_month - 1]}月{_format_lunar_day(lunar_day)}"
+    month_names = _MONTH_NAMES_TC if traditional else _MONTH_NAMES_SC
+    leap_char = "閏" if traditional else "闰"
+    body = f"{leap_char if is_leap else ''}{month_names[lunar_month - 1]}月{_format_lunar_day(lunar_day)}"
     clean_prefix = prefix.strip()
     return f"{clean_prefix} {body}" if clean_prefix else body

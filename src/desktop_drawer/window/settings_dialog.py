@@ -8,6 +8,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtGui import QGuiApplication
 from RinUI import RinUIWindow, Theme
 
+from desktop_drawer.utils.assets import load_app_icon
 from desktop_drawer.window.drawer_window import DrawerUiController
 
 _QML_DIR = Path(__file__).resolve().parent / "qml"
@@ -23,6 +24,9 @@ class SettingsDialog(QObject):
         self._rinui.engine.rootContext().setContextProperty("ctrl", controller)
         self._rinui.load(str(_QML_DIR / "SettingsWindow.qml"))
         self._root = self._rinui.root_window
+        icon = load_app_icon()
+        if not icon.isNull() and self._root is not None:
+            self._root.setIcon(icon)
         self._place_on_screen()
         self._apply_theme()
         controller.themeChanged.connect(self._apply_theme)
@@ -38,8 +42,8 @@ class SettingsDialog(QObject):
         if screen is None:
             return
         area = screen.availableGeometry()
-        width = min(860, max(560, area.width() - 24))
-        height = min(920, max(480, area.height() - 24))
+        width = min(900, max(600, area.width() - 24))
+        height = min(920, max(500, area.height() - 24))
         self._root.setWidth(width)
         self._root.setHeight(height)
         self._root.setX(area.x() + 12)

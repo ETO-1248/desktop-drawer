@@ -16,6 +16,8 @@ def default_news_config(default_items: list[dict[str, str]] | None = None) -> di
     return {
         "schema_version": 1,
         "max_visible": 3,
+        "auto_rotate": False,
+        "rotate_interval_sec": 30,
         "items": [dict(item) for item in seed],
     }
 
@@ -32,6 +34,11 @@ def normalize_news_config(
         max_visible = max(1, min(6, int(source.get("max_visible", 3))))
     except (TypeError, ValueError):
         max_visible = 3
+
+    try:
+        rotate_interval_sec = max(5, min(86400, int(source.get("rotate_interval_sec", 30))))
+    except (TypeError, ValueError):
+        rotate_interval_sec = 30
 
     raw_items = source.get("items")
     items: list[dict[str, str]] = []
@@ -62,5 +69,7 @@ def normalize_news_config(
     return {
         "schema_version": 1,
         "max_visible": max_visible,
+        "auto_rotate": bool(source.get("auto_rotate", False)),
+        "rotate_interval_sec": rotate_interval_sec,
         "items": items,
     }

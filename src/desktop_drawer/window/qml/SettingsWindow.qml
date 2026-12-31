@@ -4,7 +4,7 @@ import QtQuick.Controls as QQC
 import QtQuick.Layouts
 import RinUI
 
-// 标准 Windows 11 设置窗口（RinUI FluentWindow）：保留原生最小化/最大化/关闭按钮、常规左侧导航栏与主从页面栈
+// 标准 Windows 11 设置窗口（RinUI FluentWindow）：DR 应用图标 + 最多 3 条 Toast 队列 + 抽屉/时间与校时/底部通用导航
 FluentWindow {
     id: win
     objectName: "settingsWindow"
@@ -15,6 +15,7 @@ FluentWindow {
     minimumHeight: 480
     visible: false
     title: ctrl.strings["settings.title"] || "DeskDrawer"
+    icon: ctrl.appIconUrl
 
     // 显式保留标准 Windows 窗口三键（最小化、最大化/还原、关闭）
     minimizeVisible: true
@@ -32,6 +33,7 @@ FluentWindow {
     property string selectedCardId: ""
     readonly property url drawersPageUrl: Qt.resolvedUrl("settings_pages/DrawersPage.qml")
     readonly property url drawerDetailPageUrl: Qt.resolvedUrl("settings_pages/DrawerDetailPage.qml")
+    readonly property url timeSyncPageUrl: Qt.resolvedUrl("settings_pages/TimeSyncPage.qml")
     readonly property url generalPageUrl: Qt.resolvedUrl("settings_pages/GeneralPage.qml")
     property alias drawerModel: drawerModel
 
@@ -44,7 +46,7 @@ FluentWindow {
         return ids.join(",")
     }
 
-    defaultPage: generalPageUrl
+    defaultPage: drawersPageUrl
 
     navigationItems: {
         const ids = cardOrderKey ? cardOrderKey.split(",") : []
@@ -59,15 +61,21 @@ FluentWindow {
         }
         return [
             {
-                title: ctrl.strings["settings.tab.general"] || "General",
-                page: generalPageUrl,
-                icon: "ic_fluent_settings_20_regular"
-            },
-            {
                 title: ctrl.strings["settings.tab.drawers"] || "Drawers",
                 page: drawersPageUrl,
                 icon: "ic_fluent_panel_right_20_regular",
                 subItems: drawerSubItems
+            },
+            {
+                title: ctrl.strings["settings.tab.time"] || "Time & Sync",
+                page: timeSyncPageUrl,
+                icon: "ic_fluent_clock_alarm_20_regular"
+            },
+            {
+                title: ctrl.strings["settings.tab.general"] || "General",
+                page: generalPageUrl,
+                icon: "ic_fluent_settings_20_regular",
+                position: Position.Bottom
             }
         ]
     }
@@ -134,8 +142,10 @@ FluentWindow {
 
     property string lastVisitedPage: ""
     property bool suppressPageToast: false
+    // 温和防打扰策略：单次未保存周期内，离开页面最多只轻提示 1 次，避免每次切页重复弹窗
+    property bool dirtyToastShown: false
 
-    // 统一 Toast 提示入口：
+    // 统一 Toast 提示入口（同屏最多保留 3 条，超出时关闭最旧一条）：
     // - "success" -> 绿色 (Severity.Success，成功)
     // - "notice"  -> 黄色 (Severity.Warning，注意)
     // - "warning" -> 红色 (Severity.Error，警告)
@@ -147,6 +157,28 @@ FluentWindow {
             sev = Severity.Error
         else
             sev = Severity.Warning
+
+        // 限制同时最多存在 3 个 Toast：即将达到上限时先淘汰最旧的条目
+        if (floatLayer && typeof floatLayer.determinePosition === "function") {
+            const container = floatLayer.determinePosition(Position.BottomRight)
+            if (container && container.children) {
+                const liveBars = []
+                for (let i = 0; i < container.children.length; ++i) {
+                    const child = container.children[i]
+                    if (child && child.visible && typeof child.close === "function") {
+                        liveBars.push(child)
+                    }
+                }
+                while (liveBars.length >= 3) {
+                    const oldest = liveBars.shift()
+                    try {
+                        oldest.close()
+                    } catch (e) {
+                        oldest.visible = false
+                    }
+                }
+            }
+        }
 
         floatLayer.createInfoBar({
             title: title || "",
@@ -162,6 +194,7 @@ FluentWindow {
         confirmModalTimer.stop()
         confirmDialog.close()
         if (ctrl.commitSave()) {
+            dirtyToastShown = false
             showToast(
                 "success",
                 ctrl.strings["settings.saved"] || "Saved",
@@ -183,6 +216,7 @@ FluentWindow {
         confirmDialog.close()
         ctrl.revertToSaved()
         refreshRows()
+        dirtyToastShown = false
         if (!silent) {
             showToast(
                 "notice",
@@ -220,6 +254,7 @@ FluentWindow {
         confirmModalTimer.stop()
         confirmDialog.close()
         if (ctrl.commitSave()) {
+            dirtyToastShown = false
             win.visible = false
         } else {
             showToast(
@@ -234,6 +269,22 @@ FluentWindow {
     Connections {
         target: ctrl
         function onCardsChanged() { win.refreshRows() }
+        function onFontChanged() {
+            if (ctrl.effectiveAppFont)
+                win.font.family = ctrl.effectiveAppFont
+        }
+        function onDirtyChanged() {
+            if (!ctrl.dirty)
+                win.dirtyToastShown = false
+        }
+        function onNtpSyncFinished(ok, message) {
+            win.showToast(
+                ok ? "success" : "warning",
+                message || (ok ? "同步成功" : "同步失败"),
+                ok && ctrl.ntpLastSync ? ctrl.ntpLastSync : "",
+                2200
+            )
+        }
         function onFoldChanged(cardId, folded) {
             for (let i = 0; i < drawerModel.count; ++i) {
                 if (drawerModel.get(i).cardId === cardId) {
@@ -244,21 +295,23 @@ FluentWindow {
         }
     }
 
-    // 仅在存在未保存草稿且切换到其他页面时，弹一次黄色注意 Toast
+    // 防打扰未保存提示：本轮修改中首次切换离开页面时温和提醒 1 次，之后不再重复打扰（关闭时仍有安全确认弹窗）
     Connections {
         target: navigationView
         function onPageChanged() {
             const nextPage = String(navigationView.currentPage || "")
             if (win.visible
                 && !win.suppressPageToast
+                && !win.dirtyToastShown
                 && win.lastVisitedPage !== ""
                 && nextPage !== win.lastVisitedPage
                 && ctrl.dirty) {
+                win.dirtyToastShown = true
                 win.showToast(
                     "notice",
-                    ctrl.strings["settings.unsaved"] || "Unsaved draft",
+                    ctrl.strings["settings.unsaved"] || "Unsaved changes",
                     ctrl.strings["settings.general.note"] || "",
-                    2400
+                    2000
                 )
             }
             win.lastVisitedPage = nextPage
@@ -277,6 +330,8 @@ FluentWindow {
     }
 
     Component.onCompleted: {
+        if (ctrl.effectiveAppFont)
+            win.font.family = ctrl.effectiveAppFont
         lastVisitedPage = String(navigationView.currentPage || "")
         refreshRows()
     }
@@ -322,7 +377,7 @@ FluentWindow {
         id: drawerModel
     }
 
-    // RinUI 原生 Windows 11 模态确认弹窗（配合关闭时的红色警告 Toast 一起出现）
+    // RinUI 原生 Windows 11 模态确认弹窗（柔和蓝/红按钮）
     Dialog {
         id: confirmDialog
         title: ctrl.strings["settings.unsaved.title"] || ""

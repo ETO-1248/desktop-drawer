@@ -96,7 +96,11 @@ def format_clock_state(
         prefix = tr("clock.lunar.prefix")
         if prefix == "clock.lunar.prefix":
             prefix = "农历"
-        lunar_text = format_lunar_date(dt, prefix=prefix)
+        lunar_text = format_lunar_date(
+            dt,
+            prefix=prefix,
+            traditional=(prefix == "農曆"),
+        )
 
     return ClockDisplayState(
         year_month=year_month,

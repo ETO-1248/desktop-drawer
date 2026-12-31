@@ -1,0 +1,222 @@
+"""底层工具（图标/鸿蒙字体、SNTP 校时、日志启停清理、开机自启）、模块增强与四语言词条完整性单测。"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+import json
+import logging
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+from desktop_drawer.modules.banner.model import normalize_banner_config
+from desktop_drawer.modules.dday.model import normalize_dday_config
+from desktop_drawer.modules.launcher.model import (
+    cleanup_managed_shortcut,
+    normalize_launcher_config,
+    pin_dropped_path,
+    url_or_path_to_local,
+)
+from desktop_drawer.modules.news.model import normalize_news_config
+from desktop_drawer.utils.assets import (
+    app_icon_url,
+    bundled_font_files,
+    icon_path,
+    preferred_harmony_family,
+)
+from desktop_drawer.utils.autostart import build_launch_command, set_autostart_enabled
+from desktop_drawer.utils.i18n import LocaleManager
+from desktop_drawer.utils.logging_ctl import configure_logging, delete_logs
+from desktop_drawer.utils.ntp_sync import (
+    DEFAULT_NTP_SERVER,
+    _NTP_EPOCH_DELTA,
+    current_datetime,
+    format_sync_timestamp,
+    format_tz_label,
+    query_ntp_offset,
+)
+
+_SRC_ROOT = Path(__file__).resolve().parents[1] / "src" / "desktop_drawer"
+_LANGUAGES = ("zh_CN", "zh_TW", "ja_JP", "en_US")
+_MODULES = ("clock", "dday", "banner", "news", "launcher")
+
+
+class AssetsAndFontsTest(unittest.TestCase):
+    def test_bundled_icons_and_harmonyos_fonts_exist(self) -> None:
+        self.assertTrue(icon_path("svg").is_file())
+        self.assertTrue(icon_path("png").is_file())
+        self.assertTrue(icon_path("ico").is_file())
+        self.assertTrue(app_icon_url().startswith("file://"))
+
+        fonts = bundled_font_files()
+        self.assertEqual(len(fonts), 3)
+        for font_file in fonts:
+            self.assertEqual(font_file.read_bytes()[:4], b"\x00\x01\x00\x00")
+
+    def test_preferred_harmony_family_selection(self) -> None:
+        loaded = ["HarmonyOS Sans", "HarmonyOS Sans SC", "HarmonyOS Sans TC"]
+        self.assertEqual(preferred_harmony_family("zh_CN", loaded), "HarmonyOS Sans SC")
+        self.assertEqual(preferred_harmony_family("zh_TW", loaded), "HarmonyOS Sans TC")
+        self.assertEqual(preferred_harmony_family("ja_JP", loaded), "HarmonyOS Sans SC")
+        self.assertEqual(preferred_harmony_family("en_US", loaded), "HarmonyOS Sans SC")
+
+
+class NtpSyncTest(unittest.TestCase):
+    def test_default_server_and_timezone_helpers(self) -> None:
+        self.assertEqual(DEFAULT_NTP_SERVER, "ntp.aliyun.com")
+        self.assertEqual(format_tz_label(8), "UTC+8")
+        self.assertEqual(format_tz_label(0), "UTC+0")
+        self.assertEqual(format_tz_label(-5), "UTC-5")
+
+    def test_current_datetime_applies_offset_and_tz_without_mutating_os_clock(self) -> None:
+        # 2027-01-01 00:00:00 UTC + 120s offset in UTC+8 => 2027-01-01 08:02:00+08:00
+        epoch = 1798761600.0
+        dt = current_datetime("ntp", offset_sec=120.0, tz_offset_hours=8, now_epoch=epoch)
+        self.assertEqual(dt.year, 2027)
+        self.assertEqual(dt.month, 1)
+        self.assertEqual(dt.day, 1)
+        self.assertEqual(dt.hour, 8)
+        self.assertEqual(dt.minute, 2)
+        self.assertEqual(dt.utcoffset(), timedelta(hours=8))
+        self.assertEqual(format_sync_timestamp(epoch, tz_offset_hours=8), "2027-01-01 08:00:00")
+
+    def test_query_ntp_offset_parses_mock_sntp_packet(self) -> None:
+        # 构造一个模拟服务器时钟比本地快 5.0 秒的 RFC 4330 SNTP 响应包
+        base_epoch = 1798761600.0
+        server_ntp_sec = int(base_epoch + 5.0) + _NTP_EPOCH_DELTA
+        fake_packet = struct.pack("!12I", 0, 0, 0, 0, 0, 0, 0, 0, server_ntp_sec, 0, server_ntp_sec, 0)
+
+        fake_sock = MagicMock()
+        fake_sock.recvfrom.return_value = (fake_packet, ("127.0.0.1", 123))
+        with (
+            patch("desktop_drawer.utils.ntp_sync.socket.getaddrinfo", return_value=[(2, 2, 17, "", ("127.0.0.1", 123))]),
+            patch("desktop_drawer.utils.ntp_sync.socket.socket", return_value=fake_sock),
+            patch("desktop_drawer.utils.ntp_sync.time.time", side_effect=[base_epoch, base_epoch]),
+        ):
+            res = query_ntp_offset("ntp.aliyun.com", timeout=1.0)
+        self.assertTrue(res.ok)
+        self.assertAlmostEqual(res.offset_sec, 5.0, places=3)
+
+
+class LoggingAndAutostartTest(unittest.TestCase):
+    def test_logging_disable_and_delete(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            logs_dir = Path(tmp) / "logs"
+            configure_logging(logs_dir, disabled=False)
+            log = logging.getLogger("desktop_drawer.test")
+            log.info("hello log")
+            self.assertTrue((logs_dir / "deskdrawer.log").is_file())
+
+            # 禁用日志后删除旧日志，且新日志不再生成文件
+            configure_logging(logs_dir, disabled=True)
+            removed = delete_logs(logs_dir, keep_disabled=True)
+            self.assertGreaterEqual(removed, 1)
+            self.assertFalse((logs_dir / "deskdrawer.log").exists())
+            log.info("should not be written")
+            self.assertFalse((logs_dir / "deskdrawer.log").exists())
+
+            # 恢复干净状态
+            configure_logging(logs_dir, disabled=True)
+
+    def test_autostart_helper_safe_fallback(self) -> None:
+        cmd = build_launch_command()
+        self.assertIn("desktop_drawer", cmd)
+        ok, _msg = set_autostart_enabled(False)
+        self.assertTrue(ok)
+
+
+class UpgradedModulesModelTest(unittest.TestCase):
+    def test_banner_per_slide_style_and_legacy_migration(self) -> None:
+        cfg = normalize_banner_config(
+            {
+                "overflow_mode": "scroll",
+                "font_size": 26,
+                "color_preset": "amber",
+                "slides": [
+                    {"id": "s1", "text": "第一条"},
+                    {"id": "s2", "text": "第二条", "overflow_mode": "wrap", "font_size": 16, "color_preset": "rose"},
+                ],
+            }
+        )
+        # 未指定单条样式时继承旧版顶层配置
+        self.assertEqual(cfg["slides"][0]["overflow_mode"], "scroll")
+        self.assertEqual(cfg["slides"][0]["font_size"], 26)
+        self.assertEqual(cfg["slides"][0]["color_preset"], "amber")
+        # 独立指定的条目保留各自样式
+        self.assertEqual(cfg["slides"][1]["overflow_mode"], "wrap")
+        self.assertEqual(cfg["slides"][1]["font_size"], 16)
+        self.assertEqual(cfg["slides"][1]["color_preset"], "rose")
+
+    def test_dday_and_news_rotation_intervals(self) -> None:
+        dday = normalize_dday_config({"auto_rotate": True, "rotate_interval_sec": 86400})
+        self.assertTrue(dday["auto_rotate"])
+        self.assertEqual(dday["rotate_interval_sec"], 86400)
+        dday_low = normalize_dday_config({"rotate_interval_sec": 1})
+        self.assertEqual(dday_low["rotate_interval_sec"], 5)
+
+        news = normalize_news_config({"auto_rotate": True, "rotate_interval_sec": 1800})
+        self.assertTrue(news["auto_rotate"])
+        self.assertEqual(news["rotate_interval_sec"], 1800)
+
+    def test_launcher_drop_pin_shortcut_and_open_trigger(self) -> None:
+        self.assertEqual(
+            url_or_path_to_local("file:///C:/Users/Alice/Desktop/My%20App.lnk"),
+            "C:/Users/Alice/Desktop/My App.lnk",
+        )
+        cfg = normalize_launcher_config({"open_trigger": "double", "items": []})
+        self.assertEqual(cfg["open_trigger"], "double")
+        cfg_bad = normalize_launcher_config({"open_trigger": "triple", "items": []})
+        self.assertEqual(cfg_bad["open_trigger"], "single")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            fake_lnk = base / "Whiteboard.lnk"
+            fake_lnk.write_bytes(b"fake-lnk")
+            sc_dir = base / "shortcuts"
+            pinned = pin_dropped_path(fake_lnk.as_uri(), sc_dir)
+            self.assertIsNotNone(pinned)
+            assert pinned is not None
+            self.assertEqual(pinned["label"], "Whiteboard")
+            self.assertTrue(Path(pinned["shortcut_path"]).is_file())
+            cleanup_managed_shortcut(pinned, sc_dir)
+            self.assertFalse(Path(pinned["shortcut_path"]).exists())
+
+
+class FourLocaleParityTest(unittest.TestCase):
+    def test_core_and_all_modules_have_complete_four_locales(self) -> None:
+        dirs = [_SRC_ROOT / "locales"] + [
+            _SRC_ROOT / "modules" / mod / "locales" for mod in _MODULES
+        ]
+        for loc_dir in dirs:
+            catalogs: dict[str, dict[str, str]] = {}
+            for lang in _LANGUAGES:
+                path = loc_dir / f"{lang}.json"
+                self.assertTrue(path.is_file(), f"Missing locale file: {path}")
+                data = json.loads(path.read_text(encoding="utf-8"))
+                self.assertIsInstance(data, dict)
+                catalogs[lang] = data
+            base_keys = set(catalogs["zh_CN"].keys())
+            for lang in _LANGUAGES:
+                self.assertEqual(
+                    set(catalogs[lang].keys()),
+                    base_keys,
+                    f"Key mismatch in {loc_dir / (lang + '.json')}",
+                )
+
+    def test_locale_manager_resolves_zh_tw_and_ja_jp(self) -> None:
+        lm = LocaleManager(_SRC_ROOT / "locales", language="zh_TW")
+        self.assertEqual(lm.locale, "zh_TW")
+        self.assertEqual(lm.tr("settings.tab.general"), "一般")
+
+        lm.set_language("ja_JP")
+        self.assertEqual(lm.locale, "ja_JP")
+        self.assertEqual(lm.tr("settings.tab.time"), "時刻と同期")
+
+        lm_auto_hk = LocaleManager(_SRC_ROOT / "locales", language="auto", system_locale="zh_HK")
+        self.assertEqual(lm_auto_hk.locale, "zh_TW")
+
+
+if __name__ == "__main__":
+    unittest.main()

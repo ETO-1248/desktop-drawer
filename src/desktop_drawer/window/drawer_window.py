@@ -1,17 +1,19 @@
 """DeskDrawer 右侧抽屉主窗口（UI 壳层）与界面状态控制器。
 
-- 主窗口使用 QML 自绘抽屉列、卡片壳与演示内容。
+- 主窗口使用 QML 自绘抽屉列、卡片壳与模块内容。
 - 控制器可接收 HostManager：若提供则读取/保存 layout.json 与 settings.json，
   未提供时保持纯内存演示模式，便于单测。
 """
 
 from __future__ import annotations
 
+from datetime import datetime
 import logging
 from pathlib import Path
+import threading
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, QRect, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QRect, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QRegion
 from RinUI import RinUIWindow
 
@@ -24,7 +26,27 @@ from desktop_drawer.contracts.storage import (
 from desktop_drawer.host.container import PluginContainer
 from desktop_drawer.host.context import EventBus, HostContextImpl
 from desktop_drawer.host.manager import HostManager
+from desktop_drawer.utils.assets import (
+    app_icon_url,
+    apply_app_font,
+    list_system_fonts,
+    load_app_icon,
+    preferred_harmony_family,
+)
+from desktop_drawer.utils.autostart import is_autostart_enabled, set_autostart_enabled
 from desktop_drawer.utils.i18n import LocaleManager
+from desktop_drawer.utils.logging_ctl import configure_logging, delete_logs
+from desktop_drawer.utils.ntp_sync import (
+    DEFAULT_NTP_SERVER,
+    DEFAULT_TZ_OFFSET,
+    TIMEZONE_OFFSETS,
+    NtpSyncResult,
+    clamp_tz_offset,
+    current_datetime,
+    format_sync_timestamp,
+    format_tz_label,
+    query_ntp_offset,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +71,9 @@ _BEHAVIOR_LIMITS: dict[str, tuple[int, int]] = {
 }
 _BEHAVIOR_KEYS = ("autoCollapse", "collapseDelay", "allowSwipe", "swipeThreshold", "touchDeadzone")
 _THEMES = ("auto", "light", "dark")
-_LANGUAGES = ("auto", "zh_CN", "en_US")
+_LANGUAGES = ("auto", "zh_CN", "zh_TW", "ja_JP", "en_US")
 _BANNER_OVERFLOW_MODES = ("wrap", "scroll")
+_TIME_SOURCES = ("local", "ntp")
 
 
 def _default_behavior() -> dict[str, Any]:
@@ -71,6 +94,13 @@ def _clamp_behavior(key: str, value: Any) -> int:
         return _default_behavior()[key]
 
 
+def _clamp_ntp_interval(value: Any) -> int:
+    try:
+        return max(1, min(1440, int(value)))
+    except (TypeError, ValueError):
+        return 60
+
+
 class DrawerUiController(QObject):
     """抽屉主窗口与总控窗口共享的界面状态控制器。
 
@@ -83,17 +113,30 @@ class DrawerUiController(QObject):
     dockChanged = Signal()
     stringsChanged = Signal()
     themeChanged = Signal()
+    fontChanged = Signal()
     bannerOverflowModeChanged = Signal()
+    timeSettingsChanged = Signal()
+    ntpSyncStateChanged = Signal()
+    ntpSyncFinished = Signal(bool, str)
+    systemSettingsChanged = Signal()
     dirtyChanged = Signal()
     settingsRequested = Signal(str)
+
+    # 后台 NTP 线程回到 Qt 主线程的内部信号
+    _ntpResultReady = Signal(object)
 
     def __init__(
         self,
         host_manager: HostManager | None = None,
+        *,
+        app: Any = None,
+        loaded_fonts: list[str] | tuple[str, ...] = (),
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._host = host_manager
+        self._app = app
+        self._loaded_fonts = list(loaded_fonts)
         self._i18n = LocaleManager(_LOCALES_DIR, language="auto")
         self._event_bus = EventBus()
         self._containers: dict[str, PluginContainer] = {}
@@ -102,6 +145,23 @@ class DrawerUiController(QObject):
         self._theme = "auto"
         self._dock_anchor = "bottom"
         self._banner_overflow_mode = "wrap"
+        self._app_font = ""
+        self._effective_font = ""
+
+        # 时间来源与 NTP（只计算内部偏移，绝不修改操作系统时钟）
+        self._time_source = "local"
+        self._ntp_server = DEFAULT_NTP_SERVER
+        self._ntp_auto_sync = False
+        self._ntp_interval_min = 60
+        self._ntp_tz_offset = DEFAULT_TZ_OFFSET
+        self._ntp_offset_sec = 0.0
+        self._ntp_last_sync_epoch = 0.0
+        self._ntp_syncing = False
+
+        # 系统与日志
+        self._auto_start = is_autostart_enabled()
+        self._disable_logs = False
+
         self._layout_tombstones: dict[str, TombstoneEntry] = {}
         self._host_settings: dict[str, Any] = {}
         self._saved_snapshot: dict[str, Any] = {}
@@ -120,12 +180,32 @@ class DrawerUiController(QObject):
                     **_default_behavior(),
                 }
             )
+
+        self._ntpResultReady.connect(self._handle_ntp_result)
+        self._ntp_timer = QTimer(self)
+        self._ntp_timer.setSingleShot(False)
+        self._ntp_timer.timeout.connect(self._on_ntp_timer)
+
         if self._host is not None:
             self._load_from_host()
             self._mount_discovered_plugins()
+
+        self._apply_effective_font()
+        self._update_ntp_timer()
+        if self._time_source == "ntp":
+            QTimer.singleShot(800, self.syncNtpNow)
+
         self._saved_snapshot = self._snapshot()
 
-    # ---------- 属性 ----------
+    # ---------- 时间提供器（供各独立模块复用，不改系统时间） ----------
+    def current_time(self) -> datetime:
+        return current_datetime(
+            self._time_source,
+            offset_sec=self._ntp_offset_sec,
+            tz_offset_hours=self._ntp_tz_offset,
+        )
+
+    # ---------- 基础与外观属性 ----------
     def _cards_payload(self) -> list[dict[str, Any]]:
         visible_ids = [card["id"] for card in self._cards if not card["hidden"]]
         payload: list[dict[str, Any]] = []
@@ -186,15 +266,150 @@ class DrawerUiController(QObject):
 
     darkTheme = Property(bool, _get_dark_theme, notify=themeChanged)
 
+    def _get_app_icon_url(self) -> str:
+        return app_icon_url()
+
+    appIconUrl = Property(str, _get_app_icon_url, constant=True)
+
+    def _get_app_font(self) -> str:
+        return self._app_font
+
+    appFont = Property(str, _get_app_font, notify=fontChanged)
+
+    def _get_effective_app_font(self) -> str:
+        return self._effective_font
+
+    effectiveAppFont = Property(str, _get_effective_app_font, notify=fontChanged)
+
+    def _get_available_fonts(self) -> list[str]:
+        return list_system_fonts()
+
+    availableFonts = Property("QVariantList", _get_available_fonts, constant=True)
+
     def _get_banner_overflow_mode(self) -> str:
         return self._banner_overflow_mode
 
     bannerOverflowMode = Property(str, _get_banner_overflow_mode, notify=bannerOverflowModeChanged)
 
+    # ---------- 时间来源与 NTP 属性 ----------
+    def _get_time_source(self) -> str:
+        return self._time_source
+
+    timeSource = Property(str, _get_time_source, notify=timeSettingsChanged)
+
+    def _get_ntp_server(self) -> str:
+        return self._ntp_server
+
+    ntpServer = Property(str, _get_ntp_server, notify=timeSettingsChanged)
+
+    def _get_ntp_auto_sync(self) -> bool:
+        return self._ntp_auto_sync
+
+    ntpAutoSync = Property(bool, _get_ntp_auto_sync, notify=timeSettingsChanged)
+
+    def _get_ntp_interval_min(self) -> int:
+        return self._ntp_interval_min
+
+    ntpIntervalMin = Property(int, _get_ntp_interval_min, notify=timeSettingsChanged)
+
+    def _get_ntp_tz_offset(self) -> int:
+        return self._ntp_tz_offset
+
+    ntpTzOffset = Property(int, _get_ntp_tz_offset, notify=timeSettingsChanged)
+
+    def _get_ntp_last_sync(self) -> str:
+        return format_sync_timestamp(
+            self._ntp_last_sync_epoch,
+            tz_offset_hours=self._ntp_tz_offset,
+        )
+
+    ntpLastSync = Property(str, _get_ntp_last_sync, notify=ntpSyncStateChanged)
+
+    def _get_ntp_syncing(self) -> bool:
+        return self._ntp_syncing
+
+    ntpSyncing = Property(bool, _get_ntp_syncing, notify=ntpSyncStateChanged)
+
+    def _get_ntp_timezones(self) -> list[dict[str, Any]]:
+        return [
+            {"offset": offset, "label": format_tz_label(offset)}
+            for offset in TIMEZONE_OFFSETS
+        ]
+
+    ntpTimezones = Property("QVariantList", _get_ntp_timezones, constant=True)
+
+    # ---------- 系统与日志属性 ----------
+    def _get_auto_start(self) -> bool:
+        return self._auto_start
+
+    autoStart = Property(bool, _get_auto_start, notify=systemSettingsChanged)
+
+    def _get_disable_logs(self) -> bool:
+        return self._disable_logs
+
+    disableLogs = Property(bool, _get_disable_logs, notify=systemSettingsChanged)
+
     def _get_dirty(self) -> bool:
         return self._dirty
 
     dirty = Property(bool, _get_dirty, notify=dirtyChanged)
+
+    # ---------- 字体应用 ----------
+    def _apply_effective_font(self) -> None:
+        chosen = apply_app_font(
+            self._app,
+            locale=self._i18n.locale,
+            user_font=self._app_font,
+            loaded_families=self._loaded_fonts,
+        )
+        if not chosen:
+            chosen = self._app_font or preferred_harmony_family(
+                self._i18n.locale, self._loaded_fonts
+            )
+        if chosen != self._effective_font:
+            self._effective_font = chosen
+            self.fontChanged.emit()
+
+    # ---------- NTP 校时调度 ----------
+    def _update_ntp_timer(self) -> None:
+        if self._time_source == "ntp" and self._ntp_auto_sync:
+            self._ntp_timer.start(self._ntp_interval_min * 60 * 1000)
+        else:
+            self._ntp_timer.stop()
+
+    def _on_ntp_timer(self) -> None:
+        if self._time_source == "ntp" and not self._ntp_syncing:
+            self._start_ntp_sync(notify_toast=False)
+
+    def _start_ntp_sync(self, *, notify_toast: bool) -> None:
+        if self._ntp_syncing:
+            return
+        self._ntp_syncing = True
+        self.ntpSyncStateChanged.emit()
+        server = self._ntp_server or DEFAULT_NTP_SERVER
+
+        def _worker() -> None:
+            result = query_ntp_offset(server, timeout=3.0)
+            self._ntpResultReady.emit((result, notify_toast))
+
+        thread = threading.Thread(target=_worker, name="deskdrawer-ntp", daemon=True)
+        thread.start()
+
+    def _handle_ntp_result(self, payload: object) -> None:
+        result, notify_toast = payload  # type: ignore[misc]
+        assert isinstance(result, NtpSyncResult)
+        self._ntp_syncing = False
+        if result.ok:
+            self._ntp_offset_sec = result.offset_sec
+            self._ntp_last_sync_epoch = result.synced_at_utc
+            self._event_bus.emit("time_source_changed", {"source": self._time_source})
+            if notify_toast:
+                self.ntpSyncFinished.emit(True, self._i18n.tr("settings.time.syncSuccess"))
+        else:
+            logger.warning("NTP 校时失败 (%s): %s", result.server, result.error)
+            if notify_toast:
+                self.ntpSyncFinished.emit(False, self._i18n.tr("settings.time.syncFailed"))
+        self.ntpSyncStateChanged.emit()
 
     # ---------- 独立子包扫描与挂载 ----------
     def _attach_bridge(self, bridge: Any) -> None:
@@ -220,6 +435,7 @@ class DrawerUiController(QObject):
                 roots=self._host.roots,
                 locale_manager=self._i18n,
                 event_bus=self._event_bus,
+                now_provider=self.current_time,
             )
             container = PluginContainer(plugin=discovered.plugin, context=ctx)
             content_view = container.mount_content()
@@ -257,7 +473,15 @@ class DrawerUiController(QObject):
             "settings": {
                 "theme": self._theme,
                 "language": self._i18n.requested,
+                "app_font": self._app_font,
                 "banner_overflow_mode": self._banner_overflow_mode,
+                "time_source": self._time_source,
+                "ntp_server": self._ntp_server,
+                "ntp_auto_sync": self._ntp_auto_sync,
+                "ntp_interval_min": self._ntp_interval_min,
+                "ntp_tz_offset": self._ntp_tz_offset,
+                "auto_start": self._auto_start,
+                "disable_logs": self._disable_logs,
             },
             "layout": {
                 "slot_order": [card["id"] for card in self._cards],
@@ -285,22 +509,50 @@ class DrawerUiController(QObject):
         self._emit_cards()
         self.dockChanged.emit()
         self.themeChanged.emit()
+        self.fontChanged.emit()
         self.bannerOverflowModeChanged.emit()
+        self.timeSettingsChanged.emit()
+        self.ntpSyncStateChanged.emit()
+        self.systemSettingsChanged.emit()
         self._event_bus.emit("language_changed", {"locale": self._i18n.locale})
+        self._event_bus.emit("time_source_changed", {"source": self._time_source})
         self._refresh_dirty()
 
     # ---------- 从持久层/快照恢复 ----------
+    def _apply_settings_dict(self, settings: dict[str, Any]) -> None:
+        theme = settings.get("theme", "auto")
+        self._theme = theme if theme in _THEMES else "auto"
+        language = settings.get("language", "auto")
+        self._i18n.set_language(language if isinstance(language, str) else "auto")
+        app_font = settings.get("app_font", "")
+        self._app_font = app_font.strip() if isinstance(app_font, str) else ""
+        overflow = settings.get("banner_overflow_mode", "wrap")
+        self._banner_overflow_mode = overflow if overflow in _BANNER_OVERFLOW_MODES else "wrap"
+
+        time_source = settings.get("time_source", "local")
+        self._time_source = time_source if time_source in _TIME_SOURCES else "local"
+        ntp_server = settings.get("ntp_server", DEFAULT_NTP_SERVER)
+        self._ntp_server = (
+            ntp_server.strip() if isinstance(ntp_server, str) and ntp_server.strip() else DEFAULT_NTP_SERVER
+        )
+        self._ntp_auto_sync = bool(settings.get("ntp_auto_sync", False))
+        self._ntp_interval_min = _clamp_ntp_interval(settings.get("ntp_interval_min", 60))
+        self._ntp_tz_offset = clamp_tz_offset(settings.get("ntp_tz_offset", DEFAULT_TZ_OFFSET))
+
+        if "auto_start" in settings:
+            self._auto_start = bool(settings.get("auto_start"))
+        else:
+            self._auto_start = is_autostart_enabled()
+        self._disable_logs = bool(settings.get("disable_logs", False))
+        self._apply_effective_font()
+        self._update_ntp_timer()
+
     def _load_from_host(self) -> None:
         if self._host is None:
             return
         settings = self._host.load_settings()
         self._host_settings = dict(settings)
-        theme = settings.get("theme", "auto")
-        self._theme = theme if theme in _THEMES else "auto"
-        language = settings.get("language", "auto")
-        self._i18n.set_language(language if isinstance(language, str) else "auto")
-        overflow = settings.get("banner_overflow_mode", "wrap")
-        self._banner_overflow_mode = overflow if overflow in _BANNER_OVERFLOW_MODES else "wrap"
+        self._apply_settings_dict(settings)
         layout = self._host.load_layout()
         self._layout_tombstones = dict(layout.tombstones)
         self._apply_layout(layout)
@@ -348,13 +600,7 @@ class DrawerUiController(QObject):
         self._dock_anchor = "top" if layout.drawer_anchor == "top" else "bottom"
 
     def _apply_snapshot(self, snapshot: dict[str, Any]) -> None:
-        settings = snapshot.get("settings", {})
-        theme = settings.get("theme", "auto")
-        self._theme = theme if theme in _THEMES else "auto"
-        language = settings.get("language", "auto")
-        self._i18n.set_language(language if isinstance(language, str) else "auto")
-        overflow = settings.get("banner_overflow_mode", "wrap")
-        self._banner_overflow_mode = overflow if overflow in _BANNER_OVERFLOW_MODES else "wrap"
+        self._apply_settings_dict(snapshot.get("settings", {}))
         layout_data = snapshot.get("layout", {})
         behaviors: dict[str, DrawerBehaviorConfig] = {}
         for card_id, raw in (layout_data.get("drawer_behaviors") or {}).items():
@@ -469,7 +715,6 @@ class DrawerUiController(QObject):
         from_index = next(i for i, card in enumerate(self._cards) if card["id"] == card_id)
         target_pos = next(i for i, card in enumerate(self._cards) if card["id"] == target_id)
         card = self._cards.pop(from_index)
-        # 按移除前的目标下标插入：向下移动会落在目标之后，向上移动会落在目标之前。
         self._cards.insert(target_pos, card)
         self._emit_cards()
         self._refresh_dirty()
@@ -508,10 +753,11 @@ class DrawerUiController(QObject):
 
     @Slot(str)
     def setLanguage(self, language: str) -> None:
-        """切换界面语言（auto / zh_CN / en_US）；词条、卡片标题与已挂载模块同步刷新。"""
+        """切换界面语言（auto / zh_CN / zh_TW / ja_JP / en_US）；词条与已挂载模块同步刷新。"""
         if language not in _LANGUAGES:
             return
         if self._i18n.set_language(language):
+            self._apply_effective_font()
             self.stringsChanged.emit()
             self._emit_cards()
             self._event_bus.emit("language_changed", {"locale": self._i18n.locale})
@@ -528,8 +774,19 @@ class DrawerUiController(QObject):
         self._refresh_dirty()
 
     @Slot(str)
+    def setAppFont(self, family: str) -> None:
+        """切换全局字体（空串表示使用内置 HarmonyOS Sans）。"""
+        value = (family or "").strip()
+        if value == self._app_font:
+            return
+        self._app_font = value
+        self._apply_effective_font()
+        self.fontChanged.emit()
+        self._refresh_dirty()
+
+    @Slot(str)
     def setBannerOverflowMode(self, mode: str) -> None:
-        """切换文字/标语卡片超出显示区域时的呈现方式（wrap=自动换行 / scroll=横向滚动）。"""
+        """保留旧版兼容接口（实际标语模块已支持单条独立配置）。"""
         value = "scroll" if mode == "scroll" else "wrap"
         if value == self._banner_overflow_mode:
             return
@@ -537,6 +794,92 @@ class DrawerUiController(QObject):
         self.bannerOverflowModeChanged.emit()
         self._refresh_dirty()
 
+    # ---------- 时间来源与 NTP 槽 ----------
+    @Slot(str)
+    def setTimeSource(self, source: str) -> None:
+        value = "ntp" if source == "ntp" else "local"
+        if value == self._time_source:
+            return
+        self._time_source = value
+        self._update_ntp_timer()
+        self.timeSettingsChanged.emit()
+        self._event_bus.emit("time_source_changed", {"source": value})
+        self._refresh_dirty()
+        if value == "ntp" and self._ntp_last_sync_epoch <= 0:
+            self.syncNtpNow()
+
+    @Slot(str)
+    def setNtpServer(self, server: str) -> None:
+        value = (server or "").strip() or DEFAULT_NTP_SERVER
+        if value == self._ntp_server:
+            return
+        self._ntp_server = value
+        self.timeSettingsChanged.emit()
+        self._refresh_dirty()
+
+    @Slot(bool)
+    def setNtpAutoSync(self, enabled: bool) -> None:
+        value = bool(enabled)
+        if value == self._ntp_auto_sync:
+            return
+        self._ntp_auto_sync = value
+        self._update_ntp_timer()
+        self.timeSettingsChanged.emit()
+        self._refresh_dirty()
+
+    @Slot(int)
+    def setNtpIntervalMin(self, minutes: int) -> None:
+        value = _clamp_ntp_interval(minutes)
+        if value == self._ntp_interval_min:
+            return
+        self._ntp_interval_min = value
+        self._update_ntp_timer()
+        self.timeSettingsChanged.emit()
+        self._refresh_dirty()
+
+    @Slot(int)
+    def setNtpTzOffset(self, offset_hours: int) -> None:
+        value = clamp_tz_offset(offset_hours)
+        if value == self._ntp_tz_offset:
+            return
+        self._ntp_tz_offset = value
+        self.timeSettingsChanged.emit()
+        self.ntpSyncStateChanged.emit()
+        self._event_bus.emit("time_source_changed", {"source": self._time_source})
+        self._refresh_dirty()
+
+    @Slot()
+    def syncNtpNow(self) -> None:
+        """立即异步向当前 NTP 服务器同步偏移，并在完成后通过信号弹出 Toast。"""
+        self._start_ntp_sync(notify_toast=True)
+
+    # ---------- 系统与日志槽 ----------
+    @Slot(bool)
+    def setAutoStart(self, enabled: bool) -> None:
+        value = bool(enabled)
+        if value == self._auto_start:
+            return
+        self._auto_start = value
+        self.systemSettingsChanged.emit()
+        self._refresh_dirty()
+
+    @Slot(bool)
+    def setDisableLogs(self, disabled: bool) -> None:
+        value = bool(disabled)
+        if value == self._disable_logs:
+            return
+        self._disable_logs = value
+        self.systemSettingsChanged.emit()
+        self._refresh_dirty()
+
+    @Slot(result=int)
+    def deleteLogs(self) -> int:
+        """立即清理 logs 目录下的所有日志文件。"""
+        if self._host is None:
+            return 0
+        return delete_logs(self._host.roots.logs_root, keep_disabled=self._disable_logs)
+
+    # ---------- 模块视图查询 ----------
     @Slot(str, result=str)
     def cardContentUrl(self, card_id: str) -> str:
         """返回已挂载模块的内容 QML URL；未迁移模块返回空串走占位演示。"""
@@ -569,9 +912,10 @@ class DrawerUiController(QObject):
             return None
         return view.bridge
 
+    # ---------- 显式保存 / 放弃 ----------
     @Slot(result=bool)
     def commitSave(self) -> bool:
-        """保存当前草稿：写入 layout.json、settings.json 与各模块隔离 config.json。"""
+        """保存当前草稿：写入 layout.json、settings.json、系统设置与各模块 config.json。"""
         if self._host is not None:
             layout_result = self._host.save_layout(self._build_layout())
             if not layout_result.ok:
@@ -581,12 +925,22 @@ class DrawerUiController(QObject):
             settings["schema_version"] = 1
             settings["theme"] = self._theme
             settings["language"] = self._i18n.requested
+            settings["app_font"] = self._app_font
             settings["banner_overflow_mode"] = self._banner_overflow_mode
+            settings["time_source"] = self._time_source
+            settings["ntp_server"] = self._ntp_server
+            settings["ntp_auto_sync"] = self._ntp_auto_sync
+            settings["ntp_interval_min"] = self._ntp_interval_min
+            settings["ntp_tz_offset"] = self._ntp_tz_offset
+            settings["auto_start"] = self._auto_start
+            settings["disable_logs"] = self._disable_logs
             settings_result = self._host.save_settings(settings)
             if not settings_result.ok:
                 logger.error("settings.json 保存失败: %s", settings_result.message)
                 return False
             self._host_settings = settings
+            set_autostart_enabled(self._auto_start)
+            configure_logging(self._host.roots.logs_root, disabled=self._disable_logs)
             for cid, container in self._containers.items():
                 draft = container.collect_settings_draft()
                 if draft is None:
@@ -630,6 +984,7 @@ class DrawerUiController(QObject):
 
     def dispose(self) -> None:
         """退出时有序卸载并销毁所有已挂载组件容器，避免残留定时器或句柄。"""
+        self._ntp_timer.stop()
         for container in list(self._containers.values()):
             container.dispose()
         self._containers.clear()
@@ -663,6 +1018,9 @@ class DrawerWindow(QObject):
         context.setContextProperty("host", self)
         self._rinui.load(str(_QML_DIR / "DrawerWindow.qml"))
         self._root = self._rinui.root_window
+        icon = load_app_icon()
+        if not icon.isNull() and self._root is not None:
+            self._root.setIcon(icon)
         controller.dockChanged.connect(self._reapply_shape)
 
         self._place_on_screen()

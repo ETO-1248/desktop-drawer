@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, QRectF, Qt
+from PySide6.QtCore import QObject, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+from desktop_drawer.utils.assets import load_app_icon
 from desktop_drawer.window.drawer_window import DrawerUiController
 
 
 class TrayIcon(QObject):
-    """原生系统托盘：调起总控、全部收起/展开与退出。"""
+    """原生系统托盘：使用应用 DR 图标，左键打开总控，右键提供“打开设置”和“退出程序”。"""
 
     def __init__(
         self,
@@ -21,17 +22,24 @@ class TrayIcon(QObject):
         super().__init__(parent)
         self._controller = controller
         self._app = app
-        self._tray = QSystemTrayIcon(self._make_icon(), self)
+        self._icon = self._load_icon()
+        self._tray = QSystemTrayIcon(self._icon, self)
+        self._tray.setIcon(self._icon)
         self._tray.setToolTip("DeskDrawer")
         self._menu = self._build_menu()
         self._tray.setContextMenu(self._menu)
         self._tray.activated.connect(self._on_activated)
         controller.stringsChanged.connect(self._refresh_menu)
         self.available = QSystemTrayIcon.isSystemTrayAvailable()
-        if self.available:
-            self._tray.show()
+        self._ensure_visible()
+        # Windows 启动初期托盘区可能尚未就绪，延迟补检两次确保图标稳定出现
+        QTimer.singleShot(600, self._ensure_visible)
+        QTimer.singleShot(2500, self._ensure_visible)
 
-    def _make_icon(self) -> QIcon:
+    def _load_icon(self) -> QIcon:
+        icon = load_app_icon()
+        if not icon.isNull():
+            return icon
         pixmap = QPixmap(64, 64)
         pixmap.fill(QColor(0, 0, 0, 0))
         try:
@@ -51,24 +59,20 @@ class TrayIcon(QObject):
             pixmap.fill(QColor("#2563EB"))
         return QIcon(pixmap)
 
-    def _build_menu(self):
-        from PySide6.QtWidgets import QMenu
+    def _ensure_visible(self) -> None:
+        self.available = QSystemTrayIcon.isSystemTrayAvailable()
+        if not self._tray.isVisible():
+            self._tray.setIcon(self._icon)
+            self._tray.show()
 
+    def _build_menu(self) -> QMenu:
         menu = QMenu()
         strings = self._controller.strings
-        actions = [
-            ("tray.openSettings", "Open Settings Hub", lambda: self._controller.openSettings("")),
-            ("tray.foldAll", "Fold All Drawers", self._controller.foldAll),
-            ("tray.expandAll", "Expand All Drawers", self._controller.expandAll),
-            (None, None, None),
-            ("tray.quit", "Quit", self._app.quit),
-        ]
-        for key, fallback, callback in actions:
-            if key is None:
-                menu.addSeparator()
-                continue
-            action = menu.addAction(strings.get(key, fallback or key))
-            action.triggered.connect(lambda checked=False, cb=callback: cb())
+        open_act = menu.addAction(strings.get("tray.openSettings", "打开设置"))
+        open_act.triggered.connect(lambda _checked=False: self._controller.openSettings(""))
+        menu.addSeparator()
+        quit_act = menu.addAction(strings.get("tray.quit", "退出程序"))
+        quit_act.triggered.connect(lambda _checked=False: self._app.quit())
         return menu
 
     def _refresh_menu(self) -> None:
@@ -77,8 +81,11 @@ class TrayIcon(QObject):
         self._tray.setContextMenu(self._menu)
         old_menu.deleteLater()
 
-    def _on_activated(self, reason) -> None:
-        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+    def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
             self._controller.openSettings("")
 
     def hide(self) -> None:

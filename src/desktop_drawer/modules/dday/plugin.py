@@ -54,6 +54,9 @@ class DdayPlugin:
         self._unsubscribers.append(
             ctx.subscribe_event("language_changed", self._on_language_changed)
         )
+        self._unsubscribers.append(
+            ctx.subscribe_event("time_source_changed", self._on_time_source_changed)
+        )
 
     def create_view(self, ctx: HostContext) -> DrawerView:
         bridge = self._ensure_bridge(ctx)
@@ -105,6 +108,10 @@ class DdayPlugin:
     def _on_language_changed(self, _payload: dict[str, Any]) -> None:
         if self._bridge is not None:
             self._bridge.refresh_locale()
+
+    def _on_time_source_changed(self, _payload: dict[str, Any]) -> None:
+        if self._bridge is not None:
+            self._bridge.refresh_time()
 
 
 def create_plugin() -> DdayPlugin:

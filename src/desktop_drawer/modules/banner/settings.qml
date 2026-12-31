@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import RinUI
 
-// 官方文字/标语模块总控设置片段（由 DrawerDetailPage Loader 注入 bridge）
+// 官方文字/标语模块总控设置片段（每条标语支持独立的换行/滚动、字号与文字颜色）
 Column {
     id: root
 
@@ -21,50 +21,8 @@ Column {
 
     Text {
         typography: Typography.BodyStrong
-        text: root.t("banner.settings.section", "Banner typography & display")
+        text: root.t("banner.settings.section", "Banner playback & font")
         bottomPadding: 4
-    }
-
-    SettingCard {
-        width: parent.width
-        icon.name: "ic_fluent_text_quote_20_regular"
-        title: root.t("banner.settings.overflow", "Overflow display mode")
-        description: root.t("banner.settings.overflowDesc", "")
-
-        ComboBox {
-            Layout.preferredWidth: 170
-            model: [
-                root.t("banner.settings.overflow.wrap", "Auto wrap"),
-                root.t("banner.settings.overflow.scroll", "Horizontal scroll")
-            ]
-            currentIndex: (root.bridge && root.bridge.overflowMode === "scroll") ? 1 : 0
-            onActivated: (index) => {
-                if (root.bridge)
-                    root.bridge.setOverflowMode(index === 1 ? "scroll" : "wrap")
-            }
-        }
-    }
-
-    SettingCard {
-        width: parent.width
-        icon.name: "ic_fluent_text_font_20_regular"
-        title: root.t("banner.settings.fontSize", "Font size")
-
-        Slider {
-            Layout.preferredWidth: 170
-            from: 14
-            to: 32
-            stepSize: 1
-            value: root.bridge ? root.bridge.fontSize : 20
-            onMoved: if (root.bridge) root.bridge.setFontSize(Math.round(value))
-        }
-        Text {
-            Layout.preferredWidth: 46
-            horizontalAlignment: Text.AlignRight
-            typography: Typography.Caption
-            color: Theme.currentTheme.colors.textSecondaryColor
-            text: (root.bridge ? root.bridge.fontSize : 20) + " px"
-        }
     }
 
     SettingCard {
@@ -77,7 +35,7 @@ Column {
             from: 0
             to: 30
             stepSize: 1
-            value: root.bridge ? root.bridge.rotateIntervalSec : 7
+            value: Math.min(30, root.bridge ? root.bridge.rotateIntervalSec : 7)
             onMoved: {
                 if (!root.bridge)
                     return
@@ -101,28 +59,6 @@ Column {
 
     SettingCard {
         width: parent.width
-        icon.name: "ic_fluent_color_20_regular"
-        title: root.t("banner.settings.colorPreset", "Text color")
-
-        ComboBox {
-            Layout.preferredWidth: 170
-            model: [
-                root.t("banner.settings.color.theme", "Follow theme"),
-                root.t("banner.settings.color.accent", "Accent blue"),
-                root.t("banner.settings.color.amber", "Warm amber"),
-                root.t("banner.settings.color.green", "Emerald green"),
-                root.t("banner.settings.color.rose", "Rose red")
-            ]
-            currentIndex: Math.max(0, root.colorPresetKeys.indexOf(root.bridge ? root.bridge.colorPreset : "theme"))
-            onActivated: (index) => {
-                if (root.bridge)
-                    root.bridge.setColorPreset(root.colorPresetKeys[index])
-            }
-        }
-    }
-
-    SettingCard {
-        width: parent.width
         icon.name: "ic_fluent_text_align_left_20_regular"
         title: root.t("banner.settings.fontFamily", "Font family")
 
@@ -132,7 +68,7 @@ Column {
                 const labels = []
                 for (let i = 0; i < root.fontList.length; ++i) {
                     labels.push(root.fontList[i] === ""
-                        ? root.t("banner.settings.fontDefault", "System default")
+                        ? root.t("banner.settings.fontDefault", "Follow app font")
                         : root.fontList[i])
                 }
                 return labels
@@ -149,7 +85,7 @@ Column {
         }
     }
 
-    // 多条标语 Markdown 编辑器
+    // 多条标语 Markdown 编辑器（每条独立配置换行/滚动、字号、文字颜色）
     Item { width: 1; height: 6 }
 
     RowLayout {
@@ -175,9 +111,14 @@ Column {
         model: root.bridge ? root.bridge.slides : []
 
         delegate: Frame {
+            id: slideFrame
             width: root.width
             hoverable: false
             padding: 12
+
+            property string localOverflow: modelData.overflowMode || "wrap"
+            property int localFontSize: modelData.fontSize || 20
+            property string localColor: modelData.colorPreset || "theme"
 
             ColumnLayout {
                 width: parent.width
@@ -194,6 +135,12 @@ Column {
                             ? Theme.currentTheme.colors.textAccentColor
                             : Theme.currentTheme.colors.textColor
                         text: root.t("banner.settings.slideIndex", "Slide {index}").replace("{index}", String(modelData.index + 1))
+                    }
+
+                    Button {
+                        visible: !root.bridge || root.bridge.currentIndex !== modelData.index
+                        text: root.t("banner.settings.preview", "Preview")
+                        onClicked: if (root.bridge) root.bridge.selectSlide(modelData.index)
                     }
 
                     ToolButton {
@@ -231,6 +178,95 @@ Column {
                     onTextChanged: {
                         if (activeFocus && root.bridge && text !== modelData.text)
                             root.bridge.updateSlideText(modelData.index, text)
+                    }
+                }
+
+                // 单条标语独立样式：显示方式 / 字号 / 文字颜色
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    RowLayout {
+                        spacing: 6
+
+                        Text {
+                            typography: Typography.Caption
+                            color: Theme.currentTheme.colors.textSecondaryColor
+                            text: root.t("banner.settings.overflow", "Display")
+                        }
+
+                        ComboBox {
+                            Layout.preferredWidth: 120
+                            model: [
+                                root.t("banner.settings.overflow.wrap", "Auto wrap"),
+                                root.t("banner.settings.overflow.scroll", "Horizontal scroll")
+                            ]
+                            currentIndex: slideFrame.localOverflow === "scroll" ? 1 : 0
+                            onActivated: (idx) => {
+                                var mode = idx === 1 ? "scroll" : "wrap"
+                                slideFrame.localOverflow = mode
+                                if (root.bridge) {
+                                    root.bridge.selectSlide(modelData.index)
+                                    root.bridge.updateSlideOverflowMode(modelData.index, mode)
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        spacing: 6
+
+                        Text {
+                            typography: Typography.Caption
+                            color: Theme.currentTheme.colors.textSecondaryColor
+                            text: root.t("banner.settings.fontSize", "Size")
+                        }
+
+                        SpinBox {
+                            Layout.preferredWidth: 112
+                            from: 14
+                            to: 32
+                            stepSize: 1
+                            editable: true
+                            value: slideFrame.localFontSize
+                            onValueModified: {
+                                slideFrame.localFontSize = value
+                                if (root.bridge) {
+                                    root.bridge.selectSlide(modelData.index)
+                                    root.bridge.updateSlideFontSize(modelData.index, value)
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        spacing: 6
+
+                        Text {
+                            typography: Typography.Caption
+                            color: Theme.currentTheme.colors.textSecondaryColor
+                            text: root.t("banner.settings.colorPreset", "Color")
+                        }
+
+                        ComboBox {
+                            Layout.preferredWidth: 120
+                            model: [
+                                root.t("banner.settings.color.theme", "Follow theme"),
+                                root.t("banner.settings.color.accent", "Accent blue"),
+                                root.t("banner.settings.color.amber", "Warm amber"),
+                                root.t("banner.settings.color.green", "Emerald green"),
+                                root.t("banner.settings.color.rose", "Rose red")
+                            ]
+                            currentIndex: Math.max(0, root.colorPresetKeys.indexOf(slideFrame.localColor))
+                            onActivated: (idx) => {
+                                var preset = root.colorPresetKeys[idx]
+                                slideFrame.localColor = preset
+                                if (root.bridge) {
+                                    root.bridge.selectSlide(modelData.index)
+                                    root.bridge.updateSlideColorPreset(modelData.index, preset)
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -18,10 +18,20 @@ Item {
     readonly property bool showDateWeek: bridge ? bridge.showDateWeek : true
     readonly property bool showBottomRow: showLunar || showDateWeek
 
+    function alignedX(itemWidth, containerWidth) {
+        if (root.alignMode === "left") {
+            return 0
+        }
+        if (root.alignMode === "center") {
+            return Math.max(0, Math.round((containerWidth - itemWidth) / 2))
+        }
+        return Math.max(0, containerWidth - itemWidth)
+    }
+
     Item {
         id: clockArea
         anchors.fill: parent
-        anchors.leftMargin: root.alignMode === "center" ? 24 : 4
+        anchors.leftMargin: 8
         anchors.rightMargin: 24
 
         readonly property int ymSize: Math.max(13, Math.min(22, Math.round(height * 0.165)))
@@ -37,17 +47,17 @@ Item {
 
         Column {
             id: stackCol
+            anchors.left: parent.left
+            anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            anchors.right: root.alignMode === "right" ? parent.right : undefined
-            anchors.left: root.alignMode === "left" ? parent.left : undefined
-            anchors.horizontalCenter: root.alignMode === "center" ? parent.horizontalCenter : undefined
             spacing: 2
 
             Text {
                 visible: root.showYearMonth
-                anchors.right: root.alignMode === "right" ? parent.right : undefined
-                anchors.left: root.alignMode === "left" ? parent.left : undefined
-                anchors.horizontalCenter: root.alignMode === "center" ? parent.horizontalCenter : undefined
+                width: stackCol.width
+                horizontalAlignment: root.alignMode === "left"
+                    ? Text.AlignLeft
+                    : (root.alignMode === "center" ? Text.AlignHCenter : Text.AlignRight)
                 text: root.bridge ? root.bridge.yearMonth : ""
                 color: root.inkMuted
                 font.pixelSize: clockArea.ymSize
@@ -56,9 +66,8 @@ Item {
             }
 
             Row {
-                anchors.right: root.alignMode === "right" ? parent.right : undefined
-                anchors.left: root.alignMode === "left" ? parent.left : undefined
-                anchors.horizontalCenter: root.alignMode === "center" ? parent.horizontalCenter : undefined
+                id: timeRow
+                x: root.alignedX(width, stackCol.width)
                 spacing: 6
 
                 Text {
@@ -83,10 +92,9 @@ Item {
             }
 
             Row {
+                id: bottomRow
                 visible: root.showBottomRow
-                anchors.right: root.alignMode === "right" ? parent.right : undefined
-                anchors.left: root.alignMode === "left" ? parent.left : undefined
-                anchors.horizontalCenter: root.alignMode === "center" ? parent.horizontalCenter : undefined
+                x: root.alignedX(width, stackCol.width)
                 spacing: 12
 
                 Text {

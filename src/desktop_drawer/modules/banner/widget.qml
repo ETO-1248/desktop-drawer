@@ -1,7 +1,7 @@
 import QtQuick
 import RinUI as Rin
 
-// 官方文字/标语模块卡片视图（大字号 Markdown + 自动换行 / 横向无缝滚动 + 安全外链）
+// 官方文字/标语模块卡片视图（按当前条独立配置渲染换行/滚动、字号、颜色；模式切换已移至设置页）
 Item {
     id: root
 
@@ -17,8 +17,8 @@ Item {
     readonly property color surfaceSubtle: colors ? colors.surfaceSubtle : "#F0F4F8FB"
     readonly property bool darkMode: colors ? colors.dark : false
 
-    readonly property string overflowMode: bridge ? bridge.overflowMode : "wrap"
-    readonly property int fontSize: bridge ? bridge.fontSize : 20
+    readonly property string overflowMode: bridge ? bridge.activeOverflowMode : "wrap"
+    readonly property int fontSize: bridge ? bridge.activeFontSize : 20
     readonly property int rotateSec: bridge ? bridge.rotateIntervalSec : 7
     readonly property string customFont: bridge ? bridge.fontFamily : ""
     readonly property string activeMarkdown: bridge ? bridge.activeMarkdown : ""
@@ -27,7 +27,7 @@ Item {
     readonly property int currentIndex: bridge ? bridge.currentIndex : 0
 
     readonly property color resolvedTextColor: {
-        const preset = bridge ? bridge.colorPreset : "theme"
+        const preset = bridge ? bridge.activeColorPreset : "theme"
         if (preset === "accent")
             return root.accent
         if (preset === "amber")
@@ -37,12 +37,6 @@ Item {
         if (preset === "rose")
             return root.darkMode ? "#FB7185" : "#BE123C"
         return root.ink
-    }
-
-    function t(key, fallback) {
-        if (root.bridge && root.bridge.strings && root.bridge.strings[key] !== undefined)
-            return root.bridge.strings[key]
-        return fallback
     }
 
     Timer {
@@ -225,14 +219,13 @@ Item {
 
         Item {
             id: bannerBottom
-            visible: bannerArea.height >= 44
+            visible: bannerArea.height >= 44 && root.slideCount > 1
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             height: 18
 
             Row {
-                visible: root.slideCount > 1
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 5
@@ -262,35 +255,6 @@ Item {
                 Behavior on opacity { NumberAnimation { duration: 150 } }
 
                 Rectangle {
-                    height: 18
-                    width: modeLabel.implicitWidth + 12
-                    radius: 6
-                    color: modeMouse.containsMouse ? root.accentSoft : root.surfaceSubtle
-
-                    Behavior on color { ColorAnimation { duration: 120 } }
-
-                    Text {
-                        id: modeLabel
-                        anchors.centerIn: parent
-                        text: root.overflowMode === "scroll"
-                            ? root.t("banner.mode.scroll", "Scroll")
-                            : root.t("banner.mode.wrap", "Wrap")
-                        color: modeMouse.containsMouse ? root.accent : root.inkMuted
-                        font.pixelSize: 10
-                        font.weight: Font.Medium
-                    }
-
-                    MouseArea {
-                        id: modeMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: if (root.bridge) root.bridge.toggleOverflowMode()
-                    }
-                }
-
-                Rectangle {
-                    visible: root.slideCount > 1
                     width: 18
                     height: 18
                     radius: 6
@@ -314,7 +278,6 @@ Item {
                 }
 
                 Rectangle {
-                    visible: root.slideCount > 1
                     width: 18
                     height: 18
                     radius: 6

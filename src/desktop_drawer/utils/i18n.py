@@ -31,9 +31,14 @@ def _language_chain(language: str) -> list[str]:
     chain: list[str] = []
     if language:
         chain.append(language)
-    if language.startswith("zh") and language != "zh_CN":
+    lower = language.lower()
+    if lower.startswith(("zh_hk", "zh_mo", "zh_hant")) and "zh_TW" not in chain:
+        chain.append("zh_TW")
+    if lower.startswith("zh") and "zh_CN" not in chain:
         chain.append("zh_CN")
-    elif language.startswith("en") and language != "en_US":
+    elif lower.startswith("ja") and "ja_JP" not in chain:
+        chain.append("ja_JP")
+    elif lower.startswith("en") and "en_US" not in chain:
         chain.append("en_US")
     if FALLBACK_LANGUAGE not in chain:
         chain.append(FALLBACK_LANGUAGE)
