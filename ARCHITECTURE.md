@@ -1,10 +1,10 @@
 # DeskDrawer 架构说明 (ARCHITECTURE.md)
 
-- **文档版本**：v3（2026-12-30；历史版本由 Git/GitHub 提交记录维护）
+- **文档版本**：v4（2026-12-31；历史版本由 Git/GitHub 提交记录维护）
 - **项目名称**：DeskDrawer（仓库：`desktop-drawer`，Python 包名：`src/desktop_drawer`）
 - **技术栈**：Python 3.11+、PySide6、RinUI（MIT）
 - **开源协议**：MIT（第三方依赖与版权声明统一放在 `THIRD_PARTY_NOTICES.md`）
-- **核心目标**：面向教学大屏与 PC 桌面的非侵入式右侧边栏抽屉，支持卡片折叠、独立大型设置窗口（系统托盘调起）、拖拽换序、调整高度、全组件独立子包管理、多语言（i18n）、插件错误隔离与崩溃安全存盘。
+- **核心目标**：面向教学大屏与 PC 桌面的非侵入式右侧无框独立抽屉卡片组（每张卡片即一个可独立控制行为的抽屉），支持单卡收起/拉出、独立大型设置窗口（系统托盘调起）、拖拽换序、调整高度、全组件独立子包管理、多语言（i18n）、插件错误隔离与崩溃安全存盘。
 - **说明时效**：本文件为开发期契约（可删）；代码定型后保留 `LICENSE`、`THIRD_PARTY_NOTICES.md` 与 `docs/rinui-notes.md` 即可。
 
 ## 上游与参考项目链接
@@ -57,19 +57,23 @@
   - 拼接 `<id>` 前统一经 `StorageRoots.validate_component_id` 校验，仅允许 `^[A-Za-z0-9._-]+$`，拒绝 `.`、`..`、路径分隔符与非法文件名字符。
   - 删除/禁用组件时默认保留 `slot_order` 原位与墓碑记录（`disabled` / `missing` / `incompatible_api` / `conflict_name` / `load_error`），彻底清理配置需用户显式确认。
 - **默认配置基线（v1）**：
-  - `layout.json`：`slot_order`（唯一排序真源）、`hidden_slots`、`size_overrides`、`tombstones`、`drawer_behaviors`（默认含 `main_drawer`，`auto_collapse: false`、`collapse_delay_ms: 400`、`swipe_threshold_px: 48`、`touch_deadzone_px: 12`）。
+  - `layout.json`：`slot_order`（唯一排序真源）、`hidden_slots`、`size_overrides`、`tombstones`、`drawer_behaviors`（**按抽屉/组件 ID 独立键存**，如 `clock`、`dday`、`weather`、`schedule`、`launcher`、`banner`、`news` 及第三方插件 ID；每项含 `auto_collapse: false`、`collapse_delay_ms: 800`、`allow_swipe: true`、`swipe_threshold_px: 48`、`touch_deadzone_px: 12`）。
   - `settings.json`：`theme: "auto"`、`language: "auto"`（跟随系统或显式语言码，如 `zh_CN` / `en_US`）、`z_order_mode: "background"`、`time_sync`（默认 `enabled: false`、`source: "local"`、`mode: "app_offset"`、备用 NTP 列表与同步周期 `sync_interval_min: 60`）。
 
 ## 界面与交互拓扑
 
-- **右侧贴边抽屉 (`window/drawer_window.py`)**：纵向堆叠的圆角卡片组，贴屏幕右侧常驻或按需折叠；每张卡片预留 `>` 详情/展开入口、拖拽排序把手和上下边缘调高把手。遵循“**能在抽屉调的就在抽屉调**”原则，只承载高频快调（折叠/展开、换序、调高、点快捷入口、标语切换/悬停暂停）。**兼容触屏与鼠标：滑动展开/收起手势与显式展开/收起按键必须同时存在**，手势需设滑动阈值与防误触死区，避免与卡片内滚动、拖拽换序冲突。**自动收起为可选项、默认关闭**，且可按单个抽屉独立配置（失焦/离开延迟收起仅在对应抽屉开启时生效）。
-- **系统托盘与大型独立设置窗口/总控 (`window/tray.py` + `window/settings_dialog.py`)**：通过系统托盘菜单（及必要时的抽屉入口）调起独立的左侧大圆角设置窗口，与右侧抽屉保持联动。
-  - **全量覆盖**：**所有官方模块的全部设置均须在总控内可调**；第三方插件通过可选设置面板钩子（`ConfigurablePlugin`）接入总控，未提供钩子或构建异常时自动降级为“启停/槽位/墓碑状态 + 配置校验/只读视图”，不阻断宿主。
+- **右侧无框独立抽屉组 (`window/drawer_window.py`)**：取消包裹全部卡片的大外框底板与顶部总标题栏；**圆角卡片直接浮在右侧桌面壁纸上纵向排布，空白区域支持点击穿透**。**每张卡片即为一个可独立控制行为的抽屉**：
+  - **单卡独立收起与拉出**：每张卡片右上角固定精简 **`>`** 按钮，点击或向右滑动（当该抽屉开启 `allow_swipe` 时）**仅将该卡片单独收起**至屏幕右侧边缘，在其原垂直槽位保留精简右边缘拉出标签（支持点击或左滑单独拉回）。
+  - **静止极简 + 悬停显露**：静止态保持纯卡片观感；拖拽换序、`↑/↓`、`i` 详情入口、该抽屉行为设置入口与底边调高把手在**悬停 / 触屏激活**时显露（也可在设置/调试中开启常显编辑把手）。遵循“**能在抽屉调的就在抽屉调**”原则，托盘与总控仍保留“全部收起 / 全部展开”便捷入口。
+  - **触屏与鼠标双通道**：显式 `>` / 边缘标签按键与可选滑动手势（`allow_swipe`）并存；按抽屉独立设滑动阈值（`swipe_threshold_px`）与防误触死区（`touch_deadzone_px`），避免与卡片内滚动、拖拽换序冲突。
+  - **逐抽屉独立自动收起**：`auto_collapse` **默认关闭**，开启后仅对应抽屉在指针离开/失焦时独立倒计时收起为右边缘标签，互不干扰。
+- **系统托盘与大型独立设置窗口/总控 (`window/tray.py` + `window/settings_dialog.py`)**：通过系统托盘菜单（及卡片悬停齿轮/详情入口）调起独立的左侧大圆角设置窗口，与右侧独立抽屉保持联动。
+  - **全量覆盖**：**所有官方模块的全部设置与逐抽屉独立行为页均须在总控内可调**；第三方插件通过可选设置面板钩子（`ConfigurablePlugin`）接入总控，未提供钩子或构建异常时自动降级为“启停/槽位/独立行为/墓碑状态 + 配置校验/只读视图”，不阻断宿主。
   - **显式保存与快捷键**：总控提供明确的**保存**按钮与保存快捷键（如 `Ctrl+S`），经 `persistence/atomic_store.py` 原子写入对应 `config.json`；切换页面、重载或关闭时若存在未保存修改须提示确认。
   - **外部文本编辑器兜底（最低权重）**：总控支持一键用系统文本编辑器打开对应 `config.json`，但该方式优先级最低；外部文件变更仅作低优先级提示与同步（先校验 JSON/结构、防冲突、留 `.bak` 回退），**绝不**静默覆盖总控中未保存的内存草稿。
   - **全局项补齐**：除抽屉快调项外，还统一承载界面语言切换（`auto` / 显式语言包）、可选 NTP 校时、天气服务商切换与源配置增删/试跑/导入导出、日程导入、主题、层级/降级、插件管理与墓碑清理。
 - **UI 栈与视图桥接边界**：RinUI 基于 Qt Quick (QML)，当前骨架中的 `create_widget(parent)` 与 `container.py` 的 `setMinimumHeight` 高度钳制偏向 `QWidget` 思维。批量开发官方模块前须先锁死视图契约：统一为 **QML 组件描述符 + 桥接对象** 或 **宿主统一包裹挂载**，禁止在 `RinUIWindow` 与 `QWidget` 之间硬缝。
-- **层级与停靠策略 (`host/z_order.py`)**：抽屉默认驻留在背景/桌面侧层（全屏与普通窗口之下），严禁长期 `AlwaysOnTop`；**自动收起为可选项、默认关闭，且可按单个抽屉独立配置**。实现时拆出 **期望模式 + 平台降级模式**，并在验收期覆盖双屏、DPI 缩放切换、全屏演示与 `Win+D` 场景。独立设置窗口按需调起并可最小化/关闭回托盘，不影响抽屉的默认层级。
+- **层级与停靠策略 (`host/z_order.py`)**：所有独立抽屉默认驻留在背景/桌面侧层（全屏与普通窗口之下），严禁长期 `AlwaysOnTop`；**自动收起为可选项、默认关闭，且按单个抽屉 ID 独立配置**。实现时拆出 **期望模式 + 平台降级模式**，并在验收期覆盖双屏、DPI 缩放切换、全屏演示与 `Win+D` 场景。独立设置窗口按需调起并可最小化/关闭回托盘，不影响抽屉的默认层级。
 
 ## 多语言与国际化 (i18n)
 
@@ -111,13 +115,13 @@
      - 日期与星期显示开关、格式与对齐方式（右对齐 / 左对齐 / 居中）、本机字体与字号比例；
      - 时间显示开关、精度切换（精确到分 / 精确到秒）、12/24 小时制；
      - 农历显示开关（如开启时显示农历月日，可选干支年/节气等扩展）；具体农历换算建议放在独立适配器 `lunar.py` 中，优先采用经验证的轻量库（选型确认后在 `pyproject.toml` 与 `THIRD_PARTY_NOTICES.md` 中声明，避免手写易错万年历表；依赖缺失时优雅隐藏农历行并提示）；
-     - 展开/详情入口（`>`）：显示当前时区、时间来源（本地时间 / NTP 偏移状态）及一键跳转总控校时设置。
+     - 详情入口（悬停微工具栏 `i` 或总控直达）：显示当前时区、时间来源（本地时间 / NTP 偏移状态）及一键跳转总控校时设置；卡片右上角 `>` 按钮专用于单独收起该抽屉。
    - **调度、校时与本地化**：统一经 `HostContext.now_iso()` 与 `utils/time_utils.py` 获取格式化时间与跨午夜/整分/整秒调度（精确到分时仅按整分触发，精确到秒时按整秒触发，避免无谓刷新），自动跟随可选 `utils/ntp_sync.py` 偏移；月/日/星期文本跟随全局 `language`（`modules/clock/locales/`）。
 2. **倒计日组件 (`modules/dday/`)**：由原单文件 `dday.py` 调整为独立子包；负责关键日期倒数/正数展示，复用 `utils/time_utils.py` 日期差值与跨午夜刷新。
 3. **资讯/公告组件 (`modules/news/`)**：由原单文件 `news.py` 调整为独立子包；专注公告与资讯展示，不再承载日程/课表逻辑。
 4. **日程/课表组件 (`modules/schedule/`)**：独立子包，负责课表、会议与提醒展示，支持导入第三方日历（本地 `.ics`/iCalendar 文件、订阅链接或 JSON/CSV 模板）；异步解析与增量刷新，失效来源保留已缓存日程并标出状态提示，不阻塞 UI。
 5. **文字/标语组件 (`modules/banner/`)**：独立子包，支持多条标语轮换（可设间隔、悬停暂停与手动切换）、Markdown 渲染、自定义文字颜色与本机已安装字体选择（`QFontDatabase` 枚举，字体缺失时自动回退默认字体）；禁止自动加载未授权外链图片或危险协议链接。
-6. **通用快捷入口组件 (`modules/launcher/`)**：独立子包，统一存储 `{id, label, target, icon_override}`，支持 `.lnk`、`.url`、文件、文件夹、命令/协议；目标失效时保留条目并标出“已失效”，不写死示例。图标提取走异步缓存并写入 `.cache/`。
+6. **通用快捷入口组件 (`modules/launcher/`)**：独立子包，默认采用紧凑 **4×2 圆角方块磁贴网格**，统一存储 `{id, label, target, icon_override}`，支持 `.lnk`、`.url`、文件、文件夹、命令/协议；目标失效时保留条目并虚线高亮标出“已失效”，不写死示例。图标提取走异步缓存并写入 `.cache/`。
 7. **天气组件 (`modules/weather/`)**：独立子包，以**通用配置驱动适配器 (`providers/generic.py`)** 为核心引擎，所有天气源（默认小米天气 `xiaomi` 预设、备选预设及用户自定义源）均以 JSON 配置形式存放在 `data/modules/weather/` 子目录下（默认 `data/modules/weather/sources.json`），主配置存放在 `data/modules/weather/config.json`，支持在独立设置窗口中新增、编辑、克隆、删除、试跑与导入/导出；接口失效或限流时按 `fallback_order` 自动降级，并保留缓存与状态提示，不阻塞 UI。
 
 ## 目录结构
@@ -130,7 +134,7 @@ desktop-drawer/
 ├── ARCHITECTURE.md                # 架构契约（供开发者与 AI 工具读取，开发期可删）
 ├── pyproject.toml                 # 打包与依赖配置（锁定 RinUI 等版本）
 ├── data/                          # 统一用户配置文件目录（原子存盘）
-│   ├── layout.json                # 槽位排序、尺寸覆写、单抽屉行为与墓碑状态
+│   ├── layout.json                # 槽位排序、尺寸覆写、逐抽屉独立行为与墓碑状态
 │   ├── settings.json              # 全局与独立设置窗口配置（含语言、主题与可选 NTP 配置）
 │   ├── modules/                   # 官方内置模块用户配置目录
 │   │   ├── clock/
@@ -175,14 +179,14 @@ desktop-drawer/
         │   └── en_US.json           # 英文基线与兜底词条
         ├── contracts/
         │   ├── plugin.py            # [已落地] 插件清单、能力声明、尺寸约束、设置钩子与生命周期契约（待补 i18n）
-        │   └── storage.py           # [已落地] slot_order、尺寸覆写、优先级与隔离路径校验
+        │   └── storage.py           # [已落地] slot_order、尺寸覆写、优先级与隔离路径校验（待补 allow_swipe 与逐抽屉 ID 默认结构）
         ├── host/
         │   ├── manager.py           # 扫描 modules/ 与 Plugin/ 子包、清单校验、排序与墓碑保留
         │   ├── container.py         # [已落地] 单插件错误边界与兜底容器
         │   └── z_order.py           # 背景层期望/降级策略与贴边几何计算
         ├── persistence/
         │   ├── atomic_store.py      # [已落地] 防抖 + 临时文件 + fsync + 原子替换 + 冲突保护
-        │   └── migrations.py        # [已落地] 配置 schema 链式迁移（含旧散装 JSON 搬运；待补 language 默认值）
+        │   └── migrations.py        # [已落地] 配置 schema 链式迁移（待补 language 默认值与旧 main_drawer -> 逐抽屉 ID 迁移）
         ├── utils/                   # 跨模块共享函数与工具（避免重复造轮子）
         │   ├── i18n.py              # 多语言加载、命名空间隔离、回退链与切换广播
         │   ├── paths.py             # 路径安全校验、快捷方式/协议解析与外部打开
@@ -191,9 +195,9 @@ desktop-drawer/
         │   ├── logging.py           # 统一日志前缀、轮转与敏感字段脱敏
         │   └── throttler.py         # 防抖、限流与退避辅助
         ├── window/
-        │   ├── tray.py              # 系统托盘图标、菜单与独立设置窗口调起
-        │   ├── drawer_window.py     # 右侧抽屉主窗口、触屏/鼠标滑动与按键、拖拽换序、调高与停靠
-        │   ├── settings_dialog.py   # 独立大型设置窗口（全量总控、保存/快捷键、外部编辑器兜底）
+        │   ├── tray.py              # 系统托盘图标、菜单（含全部收起/展开）与独立设置窗口调起
+        │   ├── drawer_window.py     # 无框独立抽屉列（空白穿透、单卡 > 收起与右边缘标签、可选滑动、悬停把手）
+        │   ├── settings_dialog.py   # 独立大型设置窗口（逐抽屉独立行为、全量总控、保存/快捷键、外部编辑器兜底）
         │   ├── dpi_utils.py         # DPI 缩放换算与屏幕边界钳制
         │   └── settings_pages/      # 复杂设置子页（按需拆入）
         │       └── weather_providers_page.py # 独立设置窗口内的天气源管理与试跑页
@@ -223,7 +227,7 @@ desktop-drawer/
             │   ├── plugin.py        # 对外插件入口
             │   ├── renderer.py      # Markdown 转换、颜色校验与本机字体回退
             │   └── widget.py        # 轮换调度、悬停暂停与卡片 UI
-            ├── launcher/            # 通用快捷启动组件
+            ├── launcher/            # 通用快捷启动组件（4×2 圆角方块磁贴网格）
             │   ├── __init__.py
             │   ├── plugin.py        # 对外插件入口
             │   ├── resolver.py      # 目标解析与有效性检查
@@ -242,12 +246,13 @@ desktop-drawer/
 
 ## 建议落地顺序
 
-1. **锁死 UI 栈与基础工具**：确定 RinUI (QML) 视图桥接方式，在 `contracts/plugin.py` / `persistence/migrations.py` 补入 `i18n` 与 `language` 字段，补齐 `pyproject.toml`（锁定 RinUI 版本及可选农历库选型）与 `utils/`（优先 `i18n.py`、`paths.py`、`time_utils.py`、`logging.py`、`throttler.py`、`ntp_sync.py`）及 `locales/` 基线词条。
-2. **完成宿主内核与窗口壳层**：实现 `host/manager.py`（仅认独立子包 + Manifest 预校验 + 组件 `locales/` 挂载）、`host/z_order.py`、`window/dpi_utils.py`、`window/tray.py`、`window/drawer_window.py` 与 `window/settings_dialog.py`。
+1. **锁死 UI 栈与基础工具**：确定 RinUI (QML) 视图桥接方式，在 `contracts/plugin.py` / `contracts/storage.py` / `persistence/migrations.py` 补入 `i18n`、`language`、`allow_swipe` 与按抽屉 ID 索引的 `drawer_behaviors` 默认结构，补齐 `pyproject.toml`（锁定 RinUI 版本及可选农历库选型）与 `utils/`（优先 `i18n.py`、`paths.py`、`time_utils.py`、`logging.py`、`throttler.py`、`ntp_sync.py`）及 `locales/` 基线词条。
+2. **完成宿主内核与窗口壳层**：实现 `host/manager.py`（仅认独立子包 + Manifest 预校验 + 组件 `locales/` 挂载）、`host/z_order.py`、`window/dpi_utils.py`、`window/tray.py`、`window/drawer_window.py`（无框独立抽屉 + 单卡边缘标签）与 `window/settings_dialog.py`（含逐抽屉独立行为页）。
 3. **按复杂度递进交付官方子包**：先以 `clock/`、`dday/`、`news/` 验证标准子包骨架、多语言刷新与总控设置联调，再推进 `banner/`、`launcher/`、`schedule/`、`weather/`。
-4. **真机验收与合规收尾**：覆盖双屏、DPI 缩放、全屏演示、`Win+D`、触屏防误触、语言热切换与回退、断网/限流降级、外部编辑冲突保护与 `THIRD_PARTY_NOTICES.md`。
+4. **真机验收与合规收尾**：覆盖双屏、DPI 缩放、全屏演示、`Win+D`、触屏防误触、单卡独立自动收起与边缘标签拉出、语言热切换与回退、断网/限流降级、外部编辑冲突保护与 `THIRD_PARTY_NOTICES.md`。
 
 ## 变更记录
 
+- **v4 (2026-12-31)**：根据 UI/交互原型定稿，将右侧边栏改为**无外框、每卡独立抽屉**形态（取消外层底板与总标题栏，空白区域穿透）；明确每张卡片右上角 `>` 按钮与可选右滑（`allow_swipe`）仅将该卡单独收起为原垂直槽位的右边缘拉出标签，悬停微工具栏承载拖拽换序/`↑↓`/`i` 详情/配置直达与底边调高把手；`layout.json` 的 `drawer_behaviors` 改为按抽屉 ID 独立键存（补入 `allow_swipe` 与默认 `collapse_delay_ms: 800`）；明确 `launcher` 默认采用 4×2 圆角方块磁贴网格；同步更新 `README.md` 与 `docs/rinui-notes.md`。
 - **v3 (2026-12-30)**：细化官方时间日期组件 `modules/clock/`（明确包含年/月/日、星期、分/秒精度可选时间、可选开关农历与 `lunar.py` 懒加载适配器）；新增**多语言与国际化 (i18n)** 章节与架构约定（`settings.json` `language: "auto"`、`utils/i18n.py`、核心与组件级 `locales/<lang>.json` 命名空间隔离、回退链与 `language_changed` 热切换广播）；取消 `docs/archive/` 手动备份，历史版本统一由 Git/GitHub 维护。
 - **v2 (2026-12-30)**：将所有官方模块与第三方插件统一调整为**独立子包规范**（原 `dday.py`、`news.py` 改为 `dday/`、`news/` 子包，`Plugin/` 统一子包入口）；新增官方时间日期组件 `modules/clock/`（含 `data/modules/clock/config.json` 与极简双层圆角卡片规范）；补齐现有已落地骨架状态、UI 桥接边界、反阻塞规则、`SaveSource` 优先级与事件总线克制原则、目录树补入 `docs/handover-notes.md` 与推荐落地顺序。
