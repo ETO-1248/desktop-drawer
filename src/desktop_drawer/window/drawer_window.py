@@ -502,6 +502,7 @@ class DrawerWindow(QObject):
         super().__init__(parent)
         self._controller = controller
         self._root = None
+        self._resizing = False
         self._pending_shape: tuple[int, list[Any]] | None = None
         self._last_shape: tuple[int, list[Any]] | None = None
         screen = QGuiApplication.primaryScreen()
@@ -515,56 +516,36 @@ class DrawerWindow(QObject):
         self._root = self._rinui.root_window
         controller.dockChanged.connect(self._reapply_shape)
 
+        self._place_on_screen()
         if self._pending_shape is not None:
             content_height, rects = self._pending_shape
             self._pending_shape = None
             self.updateShape(content_height, rects)
-        else:
-            self._place_on_screen()
 
     @property
     def root(self):
         return self._root
 
-    def _place_on_screen(self) -> None:
-        area = self._screen_area
-        if area.isEmpty() or self._root is None:
-            return
-        self._root.setWidth(self.WINDOW_WIDTH)
-        self._root.setHeight(area.height())
-        self._root.setX(area.x() + area.width() - self.WINDOW_WIDTH)
-        self._root.setY(area.y())
-
-    def _reapply_shape(self) -> None:
-        if self._last_shape is not None:
-            self.updateShape(*self._last_shape)
-
-    @Slot(int, "QVariantList")
-    def updateShape(self, content_height: int, rects: list[Any]) -> None:
-        """按实际可见卡片/标签收缩窗口几何，并用 mask 去掉空白与已收起区域。"""
-        if self._root is None:
-            self._pending_shape = (int(content_height), list(rects))
-            return
-
-        area = self._screen_area
-        if area.isEmpty():
+    def _current_screen_area(self) -> QRect:
+        screen = None
+        if self._root is not None:
+            screen = self._root.screen()
+        if screen is None:
             screen = QGuiApplication.primaryScreen()
-            if screen is not None:
-                area = screen.availableGeometry()
+        if screen is not None:
+            area = screen.availableGeometry()
+            if not area.isEmpty():
                 self._screen_area = area
-        if area.isEmpty():
-            return
+        return self._screen_area
 
-        self._last_shape = (int(content_height), list(rects))
-        total_height = max(1, int(content_height) + self.WINDOW_MARGIN * 2)
-        height = min(area.height(), total_height)
+    def _place_on_screen(self) -> QRect:
+        area = self._current_screen_area()
+        if area.isEmpty() or self._root is None:
+            return area
         width = self.WINDOW_WIDTH
+        height = area.height()
         x = area.x() + area.width() - width
-        if self._controller.dockAnchor == "bottom":
-            y = area.y() + area.height() - height
-        else:
-            y = area.y()
-
+        y = area.y()
         if self._root.width() != width:
             self._root.setWidth(width)
         if self._root.height() != height:
@@ -573,8 +554,46 @@ class DrawerWindow(QObject):
             self._root.setX(x)
         if self._root.y() != y:
             self._root.setY(y)
+        return area
 
+    def _reapply_shape(self) -> None:
+        if self._last_shape is not None:
+            self.updateShape(*self._last_shape)
+
+    @Slot(bool)
+    def setResizing(self, resizing: bool) -> None:
+        """拖拽调高期间放开整条右侧窗口 mask，避免卡片增高瞬间被旧 mask 裁切。"""
+        self._resizing = bool(resizing)
+        if self._root is None:
+            return
+        area = self._place_on_screen()
+        if area.isEmpty():
+            return
+        if self._resizing:
+            self._root.setMask(QRegion(0, 0, self.WINDOW_WIDTH, area.height()))
+        elif self._last_shape is not None:
+            self.updateShape(*self._last_shape)
+
+    @Slot(int, "QVariantList")
+    def updateShape(self, content_height: int, rects: list[Any]) -> None:
+        """固定右侧满高无边框容器，仅用 mask 精确暴露可见卡片与收起标签区域。"""
+        if self._root is None:
+            self._pending_shape = (int(content_height), list(rects))
+            return
+
+        area = self._place_on_screen()
+        if area.isEmpty():
+            return
+
+        self._last_shape = (int(content_height), list(rects))
+        width = self.WINDOW_WIDTH
+        height = area.height()
         window_rect = QRegion(0, 0, width, height)
+
+        if self._resizing:
+            self._root.setMask(window_rect)
+            return
+
         mask = QRegion()
         for rect in rects:
             try:

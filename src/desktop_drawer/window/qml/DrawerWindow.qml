@@ -12,30 +12,72 @@ Window {
     title: ctrl.strings["app.title"] || "DeskDrawer"
 
     property bool cardResizing: false
+    property bool hostMaskUnlocked: false
 
     onClosing: Qt.quit()
 
-    // 把所有可见卡片/标签的实际矩形交给宿主，用于动态缩窗与窗口 mask。
+    function expectedVisibleCount() {
+        const list = ctrl.cards || []
+        let count = 0
+        for (let i = 0; i < list.length; ++i) {
+            if (!list[i].hidden)
+                count += 1
+        }
+        return count
+    }
+
+    // 把所有可见卡片/标签的实际矩形交给宿主，用于精确窗口 mask（避免重建中或拖拽中裁切下方卡片）。
     function pushShape() {
+        if (win.cardResizing)
+            return
+
+        const totalCards = ctrl.cards ? ctrl.cards.length : 0
+        if (cardRepeater.count < totalCards) {
+            scheduleShape(40)
+            return
+        }
+
+        const expectedVisible = expectedVisibleCount()
+        let seenVisible = 0
+        const minY = Math.max(0, Math.floor(stage.y) - 4)
+        const maxY = Math.min(win.height, Math.ceil(stage.y + stage.height) + 8)
         const rects = []
+
         for (let i = 0; i < cardRepeater.count; ++i) {
             const item = cardRepeater.itemAt(i)
             if (!item || !item.visible)
                 continue
+            seenVisible += 1
+            if (item.width <= 0 || item.height <= 0) {
+                scheduleShape(40)
+                return
+            }
             const local = item.shapeRect
             const point = item.mapToItem(null, local.x, local.y)
-            rects.push([
-                Math.round(point.x),
-                Math.round(point.y),
-                Math.round(local.width),
-                Math.round(local.height)
-            ])
+            const x1 = Math.floor(point.x)
+            const y1 = Math.floor(point.y)
+            const x2 = Math.ceil(point.x + local.width)
+            const y2 = Math.ceil(point.y + local.height)
+            const cy1 = Math.max(minY, y1)
+            const cy2 = Math.min(maxY, y2)
+            if (x2 > x1 && cy2 > cy1) {
+                rects.push([x1, cy1, x2 - x1, cy2 - cy1])
+            }
+        }
+
+        if (expectedVisible > 0 && seenVisible < expectedVisible) {
+            scheduleShape(40)
+            return
+        }
+
+        if (win.hostMaskUnlocked) {
+            win.hostMaskUnlocked = false
+            host.setResizing(false)
         }
         host.updateShape(Math.round(cardsColumn.height), rects)
     }
 
-    // 靠底停靠时，即使内容超出可用高度，也默认滚到最底部，
-    // 保证最底下那张抽屉可见、不会跑到屏幕外。
+    // 靠底停靠时，在初始加载或切换停靠方向时滚到对应边界，保证目标边缘抽屉可见。
     function syncDockScroll() {
         if (ctrl.dockAnchor === "bottom")
             flick.contentY = Math.max(0, flick.contentHeight - flick.height)
@@ -43,19 +85,42 @@ Window {
             flick.contentY = 0
     }
 
-    function refreshLayout() {
-        syncDockScroll()
-        pushShape()
+    // 日常高度变化或卡片重建后，只把滚动位置钳制到合法范围，避免把正在调高的卡片强行拽走。
+    function clampScroll() {
+        if (win.cardResizing)
+            return
+        const maxY = Math.max(0, flick.contentHeight - flick.height)
+        if (flick.contentY > maxY)
+            flick.contentY = maxY
+        else if (flick.contentY < 0)
+            flick.contentY = 0
     }
 
-    Component.onCompleted: Qt.callLater(refreshLayout)
-    onHeightChanged: Qt.callLater(refreshLayout)
-    onWidthChanged: Qt.callLater(refreshLayout)
+    function scheduleShape(delayMs) {
+        if (win.cardResizing)
+            return
+        const nextInterval = (delayMs === undefined) ? 35 : delayMs
+        if (!shapeTimer.running || nextInterval > shapeTimer.interval)
+            shapeTimer.interval = nextInterval
+        shapeTimer.restart()
+    }
+
+    function refreshLayout(resetScroll) {
+        if (resetScroll)
+            syncDockScroll()
+        else
+            clampScroll()
+        scheduleShape(35)
+    }
+
+    Component.onCompleted: Qt.callLater(function() { win.refreshLayout(true) })
+    onHeightChanged: scheduleShape(35)
+    onWidthChanged: scheduleShape(35)
 
     Connections {
         target: ctrl
-        function onCardsChanged() { Qt.callLater(win.refreshLayout) }
-        function onDockChanged() { Qt.callLater(win.refreshLayout) }
+        function onCardsChanged() { win.scheduleShape(45) }
+        function onDockChanged() { Qt.callLater(function() { win.refreshLayout(true) }) }
         function onFoldChanged(cardId, folded) {
             for (let i = 0; i < cardRepeater.count; ++i) {
                 const item = cardRepeater.itemAt(i)
@@ -64,15 +129,52 @@ Window {
                     break
                 }
             }
-            Qt.callLater(win.refreshLayout)
+            win.scheduleShape(35)
+            foldSettleTimer.restart()
         }
     }
 
     Timer {
-        interval: 0
+        id: startupTimer
+        interval: 60
         running: true
         repeat: false
-        onTriggered: win.refreshLayout()
+        onTriggered: {
+            win.syncDockScroll()
+            win.pushShape()
+        }
+    }
+
+    Timer {
+        id: shapeTimer
+        interval: 35
+        repeat: false
+        onTriggered: {
+            win.clampScroll()
+            win.pushShape()
+        }
+    }
+
+    Timer {
+        id: foldSettleTimer
+        interval: 340
+        repeat: false
+        onTriggered: {
+            win.clampScroll()
+            win.pushShape()
+        }
+    }
+
+    Timer {
+        id: resizeEndTimer
+        interval: 80
+        repeat: false
+        onTriggered: {
+            if (win.cardResizing)
+                return
+            win.clampScroll()
+            win.pushShape()
+        }
     }
 
     UiTheme {
@@ -96,8 +198,8 @@ Window {
             boundsBehavior: Flickable.StopAtBounds
             // 空间足够时不需要也不允许上下滑动；只有内容确实超出可用高度才启用。
             interactive: contentHeight > height + 0.5 && !win.cardResizing
-            onContentYChanged: Qt.callLater(win.pushShape)
-            onHeightChanged: Qt.callLater(win.refreshLayout)
+            onContentYChanged: win.scheduleShape(20)
+            onHeightChanged: win.scheduleShape(35)
 
             // 整列抽屉一起靠顶或靠底；卡片顺序、间距保持不变。
             Column {
@@ -106,13 +208,13 @@ Window {
                 x: 2
                 spacing: theme.cardSpacing
                 y: ctrl.dockAnchor === "bottom" ? Math.max(0, flick.height - cardsColumn.height) : 0
-                onHeightChanged: Qt.callLater(win.refreshLayout)
-                onYChanged: Qt.callLater(win.refreshLayout)
+                onHeightChanged: win.scheduleShape(35)
+                onYChanged: win.scheduleShape(35)
 
                 Repeater {
                     id: cardRepeater
                     model: ctrl.cards
-                    onCountChanged: Qt.callLater(win.refreshLayout)
+                    onCountChanged: win.scheduleShape(45)
 
                     delegate: CardShell {
                         width: cardsColumn.width
@@ -132,7 +234,6 @@ Window {
                         canMoveUp: modelData.canMoveUp
                         canMoveDown: modelData.canMoveDown
                         translations: ctrl.strings
-                        countdownTemplate: ctrl.strings["drawer.countdown"] || ""
                         visible: !modelData.hidden
 
                         onFoldRequested: ctrl.setFolded(modelData.id, true)
@@ -140,8 +241,18 @@ Window {
                         onMoveRequested: (delta) => ctrl.moveBy(modelData.id, delta)
                         onConfigureRequested: ctrl.openSettings(modelData.id)
                         onHeightCommitted: (height) => ctrl.setCardHeight(modelData.id, height)
-                        onResizeStateChanged: (resizing) => win.cardResizing = resizing
-                        onShapeRectChanged: Qt.callLater(win.pushShape)
+                        onResizeStateChanged: (resizing) => {
+                            win.cardResizing = resizing
+                            if (resizing) {
+                                win.hostMaskUnlocked = true
+                                resizeEndTimer.stop()
+                                shapeTimer.stop()
+                                host.setResizing(true)
+                            } else {
+                                resizeEndTimer.restart()
+                            }
+                        }
+                        onShapeRectChanged: win.scheduleShape(35)
                     }
                 }
             }

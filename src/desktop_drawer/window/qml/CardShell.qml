@@ -27,11 +27,9 @@ Item {
     property int touchDeadzone: 12
     property bool canMoveUp: true
     property bool canMoveDown: true
-    property string countdownTemplate: ""
     property var translations: ({})
 
     property real liveHeight: cardHeight
-    property int remainingMs: 0
     property bool resizingHeight: false
 
     // 供主窗口动态裁剪窗口/输入区域：展开时取卡片实体与阴影，收起时只取右边缘标签。
@@ -53,16 +51,22 @@ Item {
             liveHeight = cardHeight
     }
 
+    Component.onDestruction: {
+        if (resizingHeight) {
+            resizingHeight = false
+            resizeStateChanged(false)
+        }
+    }
+
     function stopAutoCollapse() {
-        countdownTimer.stop()
+        autoCollapseTimer.stop()
     }
 
     function startAutoCollapse() {
-        if (!root.autoCollapse || root.folded || countdownTimer.running)
+        if (!root.autoCollapse || root.folded || root.resizingHeight || autoCollapseTimer.running)
             return
-        root.remainingMs = root.collapseDelay
-        if (root.remainingMs > 0)
-            countdownTimer.start()
+        if (root.collapseDelay > 0)
+            autoCollapseTimer.restart()
     }
 
     onFoldedChanged: {
@@ -89,15 +93,12 @@ Item {
     }
 
     Timer {
-        id: countdownTimer
-        interval: 100
-        repeat: true
+        id: autoCollapseTimer
+        interval: Math.max(50, root.collapseDelay)
+        repeat: false
         onTriggered: {
-            root.remainingMs = Math.max(0, root.remainingMs - interval)
-            if (root.remainingMs <= 0) {
-                stop()
+            if (root.autoCollapse && !root.folded && !root.resizingHeight && !hoverHandler.hovered)
                 root.foldRequested()
-            }
         }
     }
 
@@ -301,33 +302,7 @@ Item {
             }
         }
 
-        // ---------- 自动收起倒计时提示胶囊 ----------
-        Rectangle {
-            id: countdownPill
-            visible: countdownTimer.running
-            z: 9
-            anchors.bottom: card.bottom
-            anchors.right: card.right
-            anchors.bottomMargin: 14
-            anchors.rightMargin: 12
-            height: 20
-            width: countdownText.implicitWidth + 14
-            radius: 10
-            color: root.colors ? root.colors.warnBg : "#20F59E0B"
-            border.width: 1
-            border.color: root.colors ? root.colors.warnBorder : "#40D97706"
-
-            Text {
-                id: countdownText
-                anchors.centerIn: parent
-                text: (root.countdownTemplate || "{ms}ms").replace("{ms}", String(root.remainingMs))
-                color: root.colors ? root.colors.warnInk : "#B45309"
-                font.pixelSize: 10
-                font.weight: Font.DemiBold
-            }
-        }
-
-        // ---------- 底边调高把手（静止隐身，悬停渐显） ----------
+        // ---------- 底边调高把手（静止隐身，悬停渐显；使用全局屏幕坐标防抖动） ----------
         Item {
             id: resizeHandle
             z: 10
@@ -360,12 +335,11 @@ Item {
                 hoverEnabled: true
                 cursorShape: Qt.SizeVerCursor
 
-                property real startSceneY: 0
+                property real startGlobalY: 0
                 property real startHeight: 0
 
                 onPressed: (mouse) => {
-                    const point = mapToItem(null, mouse.x, mouse.y)
-                    startSceneY = point.y
+                    startGlobalY = mapToGlobal(mouse.x, mouse.y).y
                     startHeight = root.liveHeight
                     root.resizingHeight = true
                     root.resizeStateChanged(true)
@@ -374,9 +348,9 @@ Item {
                 onPositionChanged: (mouse) => {
                     if (!pressed)
                         return
-                    const point = mapToItem(null, mouse.x, mouse.y)
+                    const currentGlobalY = mapToGlobal(mouse.x, mouse.y).y
                     const next = Math.round(
-                        Math.max(root.minHeight, Math.min(root.maxHeight, startHeight + (point.y - startSceneY)))
+                        Math.max(root.minHeight, Math.min(root.maxHeight, startHeight + (currentGlobalY - startGlobalY)))
                     )
                     if (next !== root.liveHeight)
                         root.liveHeight = next
