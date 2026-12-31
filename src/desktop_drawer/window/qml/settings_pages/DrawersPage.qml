@@ -107,7 +107,7 @@ FluentPage {
                 clickable: true
                 icon.name: page.hostWin ? page.hostWin.moduleIconName(cardId) : "ic_fluent_grid_20_regular"
                 title: ctrl.strings["module." + cardId] || cardId
-                description: cardId + "/  ·  " + collapseDelay + " ms  ·  " + swipeThreshold + " px"
+                description: cardId + "/  ·  " + (collapseDelay / 1000).toFixed(1) + (ctrl.strings["unit.seconds"] || " s") + "  ·  " + swipeThreshold + " px"
 
                 onClicked: {
                     if (page.hostWin)

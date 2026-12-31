@@ -7,7 +7,8 @@
   "module.banner": "文字/标语",
   "module.news": "资讯/公告",
   "module.launcher": "启动器",
-  "drawer.countdown": "{ms}ms 后收起",
+  "drawer.countdown": "{sec} 秒后收起",
+  "unit.seconds": " 秒",
 
   "demo.clock.week.0": "周日",
   "demo.clock.week.1": "周一",

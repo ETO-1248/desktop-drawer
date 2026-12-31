@@ -206,7 +206,7 @@ FluentPage {
                 horizontalAlignment: Text.AlignRight
                 typography: Typography.Caption
                 color: Theme.currentTheme.colors.textSecondaryColor
-                text: page.collapseDelay + " ms"
+                text: (page.collapseDelay / 1000).toFixed(1) + (ctrl.strings["unit.seconds"] || " s")
             }
         }
 

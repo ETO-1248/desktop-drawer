@@ -7,7 +7,8 @@
   "module.banner": "Banner",
   "module.news": "Announcements",
   "module.launcher": "Launcher",
-  "drawer.countdown": "Folding in {ms}ms",
+  "drawer.countdown": "Folding in {sec}s",
+  "unit.seconds": " s",
 
   "demo.clock.week.0": "Sun",
   "demo.clock.week.1": "Mon",

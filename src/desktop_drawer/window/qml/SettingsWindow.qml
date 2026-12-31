@@ -347,11 +347,11 @@ FluentWindow {
 
                 background: Rectangle {
                     radius: Theme.currentTheme.appearance.buttonRadius
-                    color: saveCloseBtn.pressed
-                        ? "#1E40AF"
-                        : (saveCloseBtn.hovered ? "#1D4ED8" : "#2563EB")
+                    color: ctrl.darkTheme
+                        ? (saveCloseBtn.pressed ? "#3860A5FA" : (saveCloseBtn.hovered ? "#2E60A5FA" : "#2260A5FA"))
+                        : (saveCloseBtn.pressed ? "#382563EB" : (saveCloseBtn.hovered ? "#292563EB" : "#1C2563EB"))
                     border.width: 1
-                    border.color: "#1D4ED8"
+                    border.color: ctrl.darkTheme ? "#5560A5FA" : "#452563EB"
 
                     Behavior on color { ColorAnimation { duration: 120 } }
                 }
@@ -360,7 +360,7 @@ FluentWindow {
                     id: saveCloseLabel
                     text: saveCloseBtn.text
                     typography: Typography.Body
-                    color: "#FFFFFF"
+                    color: ctrl.darkTheme ? "#93C5FD" : "#1D4ED8"
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
@@ -375,11 +375,11 @@ FluentWindow {
 
                 background: Rectangle {
                     radius: Theme.currentTheme.appearance.buttonRadius
-                    color: discardBtn.pressed
-                        ? "#991B1B"
-                        : (discardBtn.hovered ? "#B91C1C" : "#DC2626")
+                    color: ctrl.darkTheme
+                        ? (discardBtn.pressed ? "#38F87171" : (discardBtn.hovered ? "#2EF87171" : "#22F87171"))
+                        : (discardBtn.pressed ? "#36DC2626" : (discardBtn.hovered ? "#26DC2626" : "#18DC2626"))
                     border.width: 1
-                    border.color: "#B91C1C"
+                    border.color: ctrl.darkTheme ? "#55F87171" : "#40DC2626"
 
                     Behavior on color { ColorAnimation { duration: 120 } }
                 }
@@ -388,7 +388,7 @@ FluentWindow {
                     id: discardLabel
                     text: discardBtn.text
                     typography: Typography.Body
-                    color: "#FFFFFF"
+                    color: ctrl.darkTheme ? "#FCA5A5" : "#B91C1C"
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
