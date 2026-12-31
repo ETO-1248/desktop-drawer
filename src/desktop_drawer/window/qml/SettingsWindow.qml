@@ -34,21 +34,55 @@ FluentWindow {
     readonly property url generalPageUrl: Qt.resolvedUrl("settings_pages/GeneralPage.qml")
     property alias drawerModel: drawerModel
 
-    defaultPage: drawersPageUrl
+    // 仅追踪抽屉 ID 顺序，避免调整滑块/开关触发 cardsChanged 时重建左侧导航并意外折叠子菜单
+    readonly property string cardOrderKey: {
+        const cards = ctrl.cards || []
+        const ids = []
+        for (let i = 0; i < cards.length; ++i)
+            ids.push(cards[i].id)
+        return ids.join(",")
+    }
 
-    navigationItems: [
-        {
-            title: ctrl.strings["settings.tab.drawers"] || "Drawers",
-            page: drawersPageUrl,
-            icon: "ic_fluent_panel_right_20_regular"
-        },
-        {
-            title: ctrl.strings["settings.tab.general"] || "General",
-            page: generalPageUrl,
-            icon: "ic_fluent_settings_20_regular",
-            position: Position.Bottom
+    defaultPage: generalPageUrl
+
+    navigationItems: {
+        const ids = cardOrderKey ? cardOrderKey.split(",") : []
+        const drawerSubItems = []
+        for (let i = 0; i < ids.length; ++i) {
+            const cid = ids[i]
+            drawerSubItems.push({
+                title: ctrl.strings["module." + cid] || cid,
+                page: drawerPageUrl(cid),
+                icon: moduleIconName(cid)
+            })
         }
-    ]
+        return [
+            {
+                title: ctrl.strings["settings.tab.general"] || "General",
+                page: generalPageUrl,
+                icon: "ic_fluent_settings_20_regular"
+            },
+            {
+                title: ctrl.strings["settings.tab.drawers"] || "Drawers",
+                page: drawersPageUrl,
+                icon: "ic_fluent_panel_right_20_regular",
+                subItems: drawerSubItems
+            }
+        ]
+    }
+
+    function drawerPageUrl(cardId) {
+        switch (cardId) {
+        case "clock": return Qt.resolvedUrl("settings_pages/DrawerClockPage.qml")
+        case "dday": return Qt.resolvedUrl("settings_pages/DrawerDdayPage.qml")
+        case "weather": return Qt.resolvedUrl("settings_pages/DrawerWeatherPage.qml")
+        case "schedule": return Qt.resolvedUrl("settings_pages/DrawerSchedulePage.qml")
+        case "banner": return Qt.resolvedUrl("settings_pages/DrawerBannerPage.qml")
+        case "news": return Qt.resolvedUrl("settings_pages/DrawerNewsPage.qml")
+        case "launcher": return Qt.resolvedUrl("settings_pages/DrawerLauncherPage.qml")
+        default: return drawerDetailPageUrl
+        }
+    }
 
     function moduleIconName(id) {
         switch (id) {
@@ -67,7 +101,7 @@ FluentWindow {
         if (!cardId)
             return
         selectedCardId = cardId
-        navigationView.push(drawerDetailPageUrl)
+        navigationView.push(drawerPageUrl(cardId))
     }
 
     function refreshRows() {

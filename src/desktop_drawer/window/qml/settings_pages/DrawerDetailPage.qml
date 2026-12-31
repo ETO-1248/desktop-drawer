@@ -9,7 +9,8 @@ FluentPage {
     id: page
 
     readonly property var hostWin: Window.window
-    readonly property string targetCardId: hostWin ? hostWin.selectedCardId : ""
+    property string fixedCardId: ""
+    readonly property string targetCardId: fixedCardId !== "" ? fixedCardId : (hostWin ? hostWin.selectedCardId : "")
 
     property bool autoCollapse: false
     property int collapseDelay: 800
