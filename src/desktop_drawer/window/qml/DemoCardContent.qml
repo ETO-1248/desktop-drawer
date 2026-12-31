@@ -1,4 +1,5 @@
 import QtQuick
+import RinUI as Rin
 
 // UI 阶段占位内容：保持与卡片壳体一致的视觉规范，不代表正式模块实现。
 Item {
@@ -634,13 +635,11 @@ Item {
 
                     Behavior on color { ColorAnimation { duration: 120 } }
 
-                    Text {
+                    Rin.IconWidget {
                         anchors.centerIn: parent
-                        anchors.verticalCenterOffset: -1
-                        text: "‹"
+                        icon: "ic_fluent_chevron_left_20_regular"
+                        size: 11
                         color: prevMouse.containsMouse ? root.accent : root.inkMuted
-                        font.pixelSize: 12
-                        font.bold: true
                     }
                     MouseArea {
                         id: prevMouse
@@ -659,13 +658,11 @@ Item {
 
                     Behavior on color { ColorAnimation { duration: 120 } }
 
-                    Text {
+                    Rin.IconWidget {
                         anchors.centerIn: parent
-                        anchors.verticalCenterOffset: -1
-                        text: "›"
+                        icon: "ic_fluent_chevron_right_20_regular"
+                        size: 11
                         color: nextMouse.containsMouse ? root.accent : root.inkMuted
-                        font.pixelSize: 12
-                        font.bold: true
                     }
                     MouseArea {
                         id: nextMouse

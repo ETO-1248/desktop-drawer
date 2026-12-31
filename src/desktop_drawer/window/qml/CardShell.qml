@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import RinUI as Rin
 
 Item {
     id: root
@@ -236,19 +237,19 @@ Item {
                 spacing: 2
 
                 MicroButton {
-                    glyph: "↑"
+                    iconName: "ic_fluent_arrow_up_20_regular"
                     active: root.canMoveUp
                     colors: root.colors
                     onClicked: root.moveRequested(-1)
                 }
                 MicroButton {
-                    glyph: "↓"
+                    iconName: "ic_fluent_arrow_down_20_regular"
                     active: root.canMoveDown
                     colors: root.colors
                     onClicked: root.moveRequested(1)
                 }
                 MicroButton {
-                    glyph: "⚙"
+                    iconName: "ic_fluent_settings_20_regular"
                     active: true
                     colors: root.colors
                     onClicked: root.configureRequested()
@@ -290,13 +291,11 @@ Item {
             Behavior on color { ColorAnimation { duration: 120 } }
             Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
 
-            Text {
+            Rin.IconWidget {
                 anchors.centerIn: parent
-                anchors.verticalCenterOffset: -1
-                text: "›"
+                icon: "ic_fluent_chevron_right_20_regular"
+                size: 13
                 color: root.colors ? root.colors.cornerBtnInk : "#334155"
-                font.pixelSize: 16
-                font.bold: true
             }
 
             MouseArea {
@@ -425,13 +424,11 @@ Item {
                 anchors.centerIn: parent
                 spacing: 6
 
-                Text {
+                Rin.IconWidget {
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: -1
-                    text: "‹"
+                    icon: "ic_fluent_chevron_left_20_regular"
+                    size: 13
                     color: root.colors ? root.colors.accent : "#2563EB"
-                    font.pixelSize: 15
-                    font.bold: true
                 }
 
                 Text {

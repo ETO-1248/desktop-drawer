@@ -1,9 +1,12 @@
 import QtQuick
+import RinUI as Rin
 
 Rectangle {
     id: root
 
+    property string iconName: ""
     property string glyph: ""
+    property int iconSize: 13
     property bool active: true
     property var colors
     signal clicked()
@@ -20,7 +23,18 @@ Rectangle {
     Behavior on color { ColorAnimation { duration: 120 } }
     Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
 
+    Rin.IconWidget {
+        visible: root.iconName !== ""
+        anchors.centerIn: parent
+        icon: root.iconName
+        size: root.iconSize
+        color: (mouse.containsMouse && root.active)
+            ? (root.colors ? root.colors.accent : "#2563EB")
+            : (root.colors ? root.colors.inkMuted : "#475569")
+    }
+
     Text {
+        visible: root.iconName === "" && root.glyph !== ""
         anchors.centerIn: parent
         text: root.glyph
         color: (mouse.containsMouse && root.active)
