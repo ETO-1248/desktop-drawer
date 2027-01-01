@@ -99,12 +99,6 @@ def third_party_projects() -> list[dict[str, str]]:
             "desc": "Windows 11 Fluent Design QML component library",
         },
         {
-            "name": "HarmonyOS Sans",
-            "license": "HarmonyOS Sans Font License",
-            "url": "https://developer.huawei.com/consumer/cn/design/resource/",
-            "desc": "Bundled SC / TC / Global UI typography",
-        },
-        {
             "name": "Open-Meteo & MET Norway",
             "license": "CC BY 4.0 / Open Data",
             "url": "https://open-meteo.com/",
