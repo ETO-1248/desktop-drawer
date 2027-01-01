@@ -1,0 +1,63 @@
+{
+  "schema_version": 2,
+  "columns": 4,
+  "open_trigger": "single",
+  "items": [
+    {
+      "id": "tile-1",
+      "label": "资源管理器",
+      "target": "explorer.exe",
+      "shortcut_path": "",
+      "icon_override": ""
+    },
+    {
+      "id": "tile-2",
+      "label": "系统设置",
+      "target": "ms-settings:",
+      "shortcut_path": "",
+      "icon_override": ""
+    },
+    {
+      "id": "tile-3",
+      "label": "任务管理器",
+      "target": "taskmgr.exe",
+      "shortcut_path": "",
+      "icon_override": ""
+    },
+    {
+      "id": "tile-4",
+      "label": "计算器",
+      "target": "calc.exe",
+      "shortcut_path": "",
+      "icon_override": ""
+    },
+    {
+      "id": "tile-5",
+      "label": "记事本",
+      "target": "notepad.exe",
+      "shortcut_path": "",
+      "icon_override": ""
+    },
+    {
+      "id": "tile-6",
+      "label": "画图",
+      "target": "mspaint.exe",
+      "shortcut_path": "",
+      "icon_override": ""
+    },
+    {
+      "id": "tile-7",
+      "label": "用户目录",
+      "target": "~",
+      "shortcut_path": "",
+      "icon_override": ""
+    },
+    {
+      "id": "tile-8",
+      "label": "项目主页",
+      "target": "https://github.com/ETO-1248/desktop-drawer",
+      "shortcut_path": "",
+      "icon_override": ""
+    }
+  ]
+}

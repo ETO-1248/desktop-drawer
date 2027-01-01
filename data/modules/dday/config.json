@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "active_id": "holiday",
+  "show_target_date": true,
+  "auto_rotate": false,
+  "rotate_interval_sec": 30,
+  "items": [
+    {
+      "id": "holiday",
+      "title": "寒假倒计时",
+      "target_date": "2027-01-20",
+      "mode": "auto"
+    },
+    {
+      "id": "exam",
+      "title": "期末考试",
+      "target_date": "2027-01-12",
+      "mode": "auto"
+    }
+  ]
+}

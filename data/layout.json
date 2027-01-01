@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "slot_order": [
+    "clock",
+    "weather",
+    "schedule",
+    "dday",
+    "banner",
+    "news",
+    "launcher"
+  ],
+  "hidden_slots": [],
+  "drawer_anchor": "bottom",
+  "size_overrides": {
+    "clock": 142,
+    "weather": 108,
+    "schedule": 136,
+    "dday": 94,
+    "banner": 108,
+    "news": 108,
+    "launcher": 200
+  },
+  "tombstones": {},
+  "drawer_behaviors": {
+    "clock": {
+      "auto_collapse": false,
+      "collapse_delay_ms": 800,
+      "allow_swipe": true,
+      "swipe_threshold_px": 48,
+      "touch_deadzone_px": 12
+    },
+    "weather": {
+      "auto_collapse": false,
+      "collapse_delay_ms": 800,
+      "allow_swipe": true,
+      "swipe_threshold_px": 48,
+      "touch_deadzone_px": 12
+    },
+    "schedule": {
+      "auto_collapse": false,
+      "collapse_delay_ms": 800,
+      "allow_swipe": true,
+      "swipe_threshold_px": 48,
+      "touch_deadzone_px": 12
+    },
+    "dday": {
+      "auto_collapse": false,
+      "collapse_delay_ms": 800,
+      "allow_swipe": true,
+      "swipe_threshold_px": 48,
+      "touch_deadzone_px": 12
+    },
+    "banner": {
+      "auto_collapse": false,
+      "collapse_delay_ms": 800,
+      "allow_swipe": true,
+      "swipe_threshold_px": 48,
+      "touch_deadzone_px": 12
+    },
+    "news": {
+      "auto_collapse": false,
+      "collapse_delay_ms": 800,
+      "allow_swipe": true,
+      "swipe_threshold_px": 48,
+      "touch_deadzone_px": 12
+    },
+    "launcher": {
+      "auto_collapse": false,
+      "collapse_delay_ms": 800,
+      "allow_swipe": true,
+      "swipe_threshold_px": 48,
+      "touch_deadzone_px": 12
+    }
+  }
+}

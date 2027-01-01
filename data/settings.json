@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "theme": "auto",
+  "language": "auto",
+  "z_order_mode": "background",
+  "time_sync": {
+    "enabled": false,
+    "source": "local",
+    "mode": "app_offset",
+    "server": "ntp.aliyun.com",
+    "fallback_servers": [
+      "cn.pool.ntp.org",
+      "time.windows.com"
+    ],
+    "sync_interval_min": 60
+  },
+  "app_font": "",
+  "banner_overflow_mode": "wrap",
+  "time_source": "local",
+  "ntp_server": "ntp.aliyun.com",
+  "ntp_auto_sync": false,
+  "ntp_interval_min": 60,
+  "ntp_tz_offset": 8,
+  "auto_start": false,
+  "disable_logs": false,
+  "safe_mode": false
+}

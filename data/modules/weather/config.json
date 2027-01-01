@@ -1,0 +1,14 @@
+{
+  "schema_version": 2,
+  "provider": "xiaomi",
+  "city_name": "北京",
+  "region": "中国",
+  "location_key": "weathercn:101010100",
+  "latitude": 39.9042,
+  "longitude": 116.4074,
+  "auto_locate": true,
+  "unit": "c",
+  "refresh_minutes": 30,
+  "show_details": true,
+  "show_forecast": true
+}
