@@ -151,6 +151,25 @@ Window {
             }
             win.beginFoldTransition()
         }
+        function onCardHeightChanged(cardId, height) {
+            for (let i = 0; i < cardRepeater.count; ++i) {
+                const item = cardRepeater.itemAt(i)
+                if (item && item.cardId === cardId) {
+                    item.cardHeight = height
+                    break
+                }
+            }
+            win.scheduleShape(35)
+        }
+        function onCardBehaviorChanged(cardId, key, value) {
+            for (let i = 0; i < cardRepeater.count; ++i) {
+                const item = cardRepeater.itemAt(i)
+                if (item && item.cardId === cardId) {
+                    item[key] = value
+                    break
+                }
+            }
+        }
     }
 
     Timer {

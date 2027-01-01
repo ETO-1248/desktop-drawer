@@ -30,10 +30,19 @@ FluentPage {
         if (!card)
             return
         autoCollapse = Boolean(card.autoCollapse)
-        collapseDelay = Number(card.collapseDelay)
+        if (typeof delaySlider !== "undefined" && delaySlider && !delaySlider.pressed) {
+            collapseDelay = Number(card.collapseDelay)
+            delaySlider.value = collapseDelay
+        }
         allowSwipe = Boolean(card.allowSwipe)
-        swipeThreshold = Number(card.swipeThreshold)
-        touchDeadzone = Number(card.touchDeadzone)
+        if (typeof thresholdSlider !== "undefined" && thresholdSlider && !thresholdSlider.pressed) {
+            swipeThreshold = Number(card.swipeThreshold)
+            thresholdSlider.value = swipeThreshold
+        }
+        if (typeof deadzoneSlider !== "undefined" && deadzoneSlider && !deadzoneSlider.pressed) {
+            touchDeadzone = Number(card.touchDeadzone)
+            deadzoneSlider.value = touchDeadzone
+        }
         folded = Boolean(card.folded)
         hidden = Boolean(card.hidden)
     }
@@ -47,6 +56,24 @@ FluentPage {
         function onFoldChanged(cardId, isFolded) {
             if (cardId === page.targetCardId)
                 page.folded = isFolded
+        }
+        function onCardBehaviorChanged(cardId, key, val) {
+            if (cardId !== page.targetCardId)
+                return
+            if (key === "autoCollapse") {
+                page.autoCollapse = Boolean(val)
+            } else if (key === "allowSwipe") {
+                page.allowSwipe = Boolean(val)
+            } else if (key === "collapseDelay" && !delaySlider.pressed) {
+                page.collapseDelay = Number(val)
+                delaySlider.value = page.collapseDelay
+            } else if (key === "swipeThreshold" && !thresholdSlider.pressed) {
+                page.swipeThreshold = Number(val)
+                thresholdSlider.value = page.swipeThreshold
+            } else if (key === "touchDeadzone" && !deadzoneSlider.pressed) {
+                page.touchDeadzone = Number(val)
+                deadzoneSlider.value = page.touchDeadzone
+            }
         }
     }
 
@@ -210,14 +237,27 @@ FluentPage {
             title: ctrl.strings["settings.drawers.delay"] || ""
 
             Slider {
+                id: delaySlider
                 Layout.preferredWidth: 190
                 from: 200
                 to: 3000
                 stepSize: 100
-                value: page.collapseDelay
+                snapMode: Slider.SnapOnRelease
+
+                function commitValue() {
+                    const snapped = Math.max(200, Math.min(3000, Math.round(value / 100) * 100))
+                    page.collapseDelay = snapped
+                    ctrl.setBehavior(page.targetCardId, "collapseDelay", snapped)
+                }
+
                 onMoved: {
-                    page.collapseDelay = value
-                    ctrl.setBehavior(page.targetCardId, "collapseDelay", value)
+                    page.collapseDelay = Math.max(200, Math.min(3000, Math.round(value / 100) * 100))
+                    if (!pressed)
+                        commitValue()
+                }
+                onPressedChanged: {
+                    if (!pressed)
+                        commitValue()
                 }
             }
             Text {
@@ -251,14 +291,27 @@ FluentPage {
             title: ctrl.strings["settings.drawers.threshold"] || ""
 
             Slider {
+                id: thresholdSlider
                 Layout.preferredWidth: 190
                 from: 8
                 to: 200
                 stepSize: 4
-                value: page.swipeThreshold
+                snapMode: Slider.SnapOnRelease
+
+                function commitValue() {
+                    const snapped = Math.max(8, Math.min(200, Math.round(value / 4) * 4))
+                    page.swipeThreshold = snapped
+                    ctrl.setBehavior(page.targetCardId, "swipeThreshold", snapped)
+                }
+
                 onMoved: {
-                    page.swipeThreshold = value
-                    ctrl.setBehavior(page.targetCardId, "swipeThreshold", value)
+                    page.swipeThreshold = Math.max(8, Math.min(200, Math.round(value / 4) * 4))
+                    if (!pressed)
+                        commitValue()
+                }
+                onPressedChanged: {
+                    if (!pressed)
+                        commitValue()
                 }
             }
             Text {
@@ -276,14 +329,27 @@ FluentPage {
             title: ctrl.strings["settings.drawers.deadzone"] || ""
 
             Slider {
+                id: deadzoneSlider
                 Layout.preferredWidth: 190
                 from: 0
                 to: 64
                 stepSize: 4
-                value: page.touchDeadzone
+                snapMode: Slider.SnapOnRelease
+
+                function commitValue() {
+                    const snapped = Math.max(0, Math.min(64, Math.round(value / 4) * 4))
+                    page.touchDeadzone = snapped
+                    ctrl.setBehavior(page.targetCardId, "touchDeadzone", snapped)
+                }
+
                 onMoved: {
-                    page.touchDeadzone = value
-                    ctrl.setBehavior(page.targetCardId, "touchDeadzone", value)
+                    page.touchDeadzone = Math.max(0, Math.min(64, Math.round(value / 4) * 4))
+                    if (!pressed)
+                        commitValue()
+                }
+                onPressedChanged: {
+                    if (!pressed)
+                        commitValue()
                 }
             }
             Text {

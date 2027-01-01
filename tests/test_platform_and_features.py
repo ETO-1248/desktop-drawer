@@ -308,6 +308,24 @@ class FourLocaleParityTest(unittest.TestCase):
                 f"Drawer QML {path} does not bind ctrl.effectiveAppFont",
             )
 
+    def test_settings_sliders_commit_on_release_and_height_persists_immediately(self) -> None:
+        slider_files = [
+            _SRC_ROOT / "window" / "qml" / "settings_pages" / "DrawerDetailPage.qml",
+            _SRC_ROOT / "modules" / "news" / "settings.qml",
+            _SRC_ROOT / "modules" / "banner" / "settings.qml",
+            _SRC_ROOT / "modules" / "launcher" / "settings.qml",
+        ]
+        for path in slider_files:
+            content = path.read_text(encoding="utf-8")
+            self.assertIn("snapMode: Slider.SnapOnRelease", content, f"{path} missing SnapOnRelease")
+            self.assertIn("onPressedChanged:", content, f"{path} missing commit-on-release handler")
+
+        drawer_py = (_SRC_ROOT / "window" / "drawer_window.py").read_text(encoding="utf-8")
+        self.assertIn("def _persist_size_override(", drawer_py)
+        self.assertIn("SaveSource.DRAWER_QUICK", drawer_py)
+        self.assertIn("cardHeightChanged = Signal(str, int)", drawer_py)
+        self.assertIn("cardBehaviorChanged = Signal(str, str, \"QVariant\")", drawer_py)
+
 
 if __name__ == "__main__":
     unittest.main()

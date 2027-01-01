@@ -54,19 +54,45 @@ Column {
         title: root.t("news.settings.maxVisible", "Max visible items")
 
         Slider {
+            id: maxVisibleSlider
             Layout.preferredWidth: 170
             from: 1
             to: 6
             stepSize: 1
-            value: root.bridge ? root.bridge.maxVisible : 3
-            onMoved: if (root.bridge) root.bridge.setMaxVisible(Math.round(value))
+            snapMode: Slider.SnapOnRelease
+            Component.onCompleted: value = root.bridge ? root.bridge.maxVisible : 3
+
+            Connections {
+                target: root
+                function onBridgeChanged() {
+                    if (!maxVisibleSlider.pressed && root.bridge)
+                        maxVisibleSlider.value = root.bridge.maxVisible
+                }
+            }
+            Connections {
+                target: root.bridge
+                ignoreUnknownSignals: true
+                function onConfigChanged() {
+                    if (!maxVisibleSlider.pressed && root.bridge)
+                        maxVisibleSlider.value = root.bridge.maxVisible
+                }
+            }
+
+            onMoved: {
+                if (!pressed && root.bridge)
+                    root.bridge.setMaxVisible(Math.round(value))
+            }
+            onPressedChanged: {
+                if (!pressed && root.bridge)
+                    root.bridge.setMaxVisible(Math.round(value))
+            }
         }
         Text {
             Layout.preferredWidth: 52
             horizontalAlignment: Text.AlignRight
             typography: Typography.Caption
             color: Theme.currentTheme.colors.textSecondaryColor
-            text: (root.bridge ? root.bridge.maxVisible : 3) + root.t("news.settings.countUnit", "")
+            text: Math.round(maxVisibleSlider.value) + root.t("news.settings.countUnit", "")
         }
     }
 

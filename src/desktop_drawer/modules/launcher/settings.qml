@@ -193,19 +193,45 @@ Column {
         title: root.t("launcher.settings.columns", "Tiles per row")
 
         Slider {
+            id: columnsSlider
             Layout.preferredWidth: 160
             from: 2
             to: 5
             stepSize: 1
-            value: root.bridge ? root.bridge.columns : 4
-            onMoved: if (root.bridge) root.bridge.setColumns(Math.round(value))
+            snapMode: Slider.SnapOnRelease
+            Component.onCompleted: value = root.bridge ? root.bridge.columns : 4
+
+            Connections {
+                target: root
+                function onBridgeChanged() {
+                    if (!columnsSlider.pressed && root.bridge)
+                        columnsSlider.value = root.bridge.columns
+                }
+            }
+            Connections {
+                target: root.bridge
+                ignoreUnknownSignals: true
+                function onConfigChanged() {
+                    if (!columnsSlider.pressed && root.bridge)
+                        columnsSlider.value = root.bridge.columns
+                }
+            }
+
+            onMoved: {
+                if (!pressed && root.bridge)
+                    root.bridge.setColumns(Math.round(value))
+            }
+            onPressedChanged: {
+                if (!pressed && root.bridge)
+                    root.bridge.setColumns(Math.round(value))
+            }
         }
         Text {
             Layout.preferredWidth: 52
             horizontalAlignment: Text.AlignRight
             typography: Typography.Caption
             color: Theme.currentTheme.colors.textSecondaryColor
-            text: (root.bridge ? root.bridge.columns : 4) + root.t("launcher.settings.colUnit", "")
+            text: Math.round(columnsSlider.value) + root.t("launcher.settings.colUnit", "")
         }
     }
 

@@ -21,6 +21,7 @@ from desktop_drawer.contracts.plugin import DrawerView
 from desktop_drawer.contracts.storage import (
     DrawerBehaviorConfig,
     LayoutState,
+    SaveSource,
     TombstoneEntry,
 )
 from desktop_drawer.host.container import PluginContainer
@@ -56,12 +57,12 @@ _LOCALES_DIR = Path(__file__).resolve().parents[1] / "locales"
 # (id, 中文显示名兜底, 首选高度, 最小高度, 最大高度)
 _DEFAULT_CARDS: tuple[tuple[str, str, int, int, int], ...] = (
     ("clock", "时间日期", 142, 112, 240),
-    ("dday", "倒计日", 94, 76, 200),
-    ("weather", "天气", 92, 76, 200),
-    ("schedule", "日程/课表", 118, 92, 260),
-    ("banner", "文字/标语", 108, 76, 240),
-    ("news", "资讯/公告", 108, 82, 240),
-    ("launcher", "启动器", 200, 170, 300),
+    ("dday", "倒计日", 94, 76, 220),
+    ("weather", "天气", 104, 76, 240),
+    ("schedule", "日程/课表", 136, 92, 340),
+    ("banner", "文字/标语", 108, 76, 260),
+    ("news", "资讯/公告", 108, 82, 260),
+    ("launcher", "启动器", 200, 170, 340),
 )
 
 _BEHAVIOR_LIMITS: dict[str, tuple[int, int]] = {
@@ -110,6 +111,8 @@ class DrawerUiController(QObject):
 
     cardsChanged = Signal()
     foldChanged = Signal(str, bool)
+    cardHeightChanged = Signal(str, int)
+    cardBehaviorChanged = Signal(str, str, "QVariant")
     dockChanged = Signal()
     stringsChanged = Signal()
     themeChanged = Signal()
@@ -163,6 +166,7 @@ class DrawerUiController(QObject):
         self._disable_logs = False
 
         self._layout_tombstones: dict[str, TombstoneEntry] = {}
+        self._loaded_size_overrides: dict[str, int] = {}
         self._host_settings: dict[str, Any] = {}
         self._saved_snapshot: dict[str, Any] = {}
         self._dirty = False
@@ -455,7 +459,8 @@ class DrawerUiController(QObject):
 
             card = self._find(cid)
             if card is not None:
-                min_h, target_h, max_h = container.effective_height_range(card["height"])
+                raw_override = self._loaded_size_overrides.get(cid)
+                min_h, target_h, max_h = container.effective_height_range(raw_override)
                 card["minHeight"] = min_h
                 card["maxHeight"] = max_h
                 card["height"] = target_h
@@ -556,6 +561,9 @@ class DrawerUiController(QObject):
         self._apply_settings_dict(settings)
         layout = self._host.load_layout()
         self._layout_tombstones = dict(layout.tombstones)
+        self._loaded_size_overrides = {
+            str(k): int(v) for k, v in layout.size_overrides.items()
+        }
         self._apply_layout(layout)
 
     def _apply_layout(self, layout: LayoutState) -> None:
@@ -579,7 +587,15 @@ class DrawerUiController(QObject):
             card["hidden"] = card_id in hidden
             card["folded"] = False
             height_override = layout.size_overrides.get(card_id)
-            if height_override is None:
+            container = self._containers.get(card_id)
+            if container is not None:
+                min_h, target_h, max_h = container.effective_height_range(
+                    int(height_override) if height_override is not None else None
+                )
+                card["minHeight"] = min_h
+                card["maxHeight"] = max_h
+                card["height"] = target_h
+            elif height_override is None:
                 card["height"] = preferred.get(card_id, card["height"])
             else:
                 card["height"] = max(
@@ -691,17 +707,41 @@ class DrawerUiController(QObject):
         for card_id in changed:
             self.foldChanged.emit(card_id, False)
 
+    def _persist_size_override(self, card_id: str, height: int) -> None:
+        """将单个抽屉的高度即时原子落盘，确保正常重启或意外退出后尺寸完全保持。"""
+        self._loaded_size_overrides[card_id] = height
+        if isinstance(self._saved_snapshot.get("layout"), dict):
+            saved_sizes = self._saved_snapshot["layout"].get("size_overrides")
+            if isinstance(saved_sizes, dict):
+                saved_sizes[card_id] = height
+        if self._host is None:
+            return
+        try:
+            persisted = self._host.load_layout()
+            if not persisted.slot_order:
+                persisted.slot_order = [card["id"] for card in self._cards]
+            persisted.size_overrides[card_id] = height
+            result = self._host.save_layout(
+                persisted, source=SaveSource.DRAWER_QUICK, immediate=True
+            )
+            if not result.ok:
+                logger.warning("即时保存抽屉高度失败 (%s=%d): %s", card_id, height, result.message)
+        except Exception as exc:
+            logger.warning("即时保存抽屉高度异常 (%s=%d): %s", card_id, height, exc)
+
     @Slot(str, int)
     def setCardHeight(self, card_id: str, height: int) -> None:
         card = self._find(card_id)
         if card is None:
             return
         clamped = max(card["minHeight"], min(card["maxHeight"], int(height)))
-        if card["height"] == clamped:
-            return
+        changed = card["height"] != clamped
         card["height"] = clamped
-        self._emit_cards()
-        self._refresh_dirty()
+        if changed or self._loaded_size_overrides.get(card_id) != clamped:
+            self._persist_size_override(card_id, clamped)
+        if changed:
+            self.cardHeightChanged.emit(card_id, clamped)
+            self._refresh_dirty()
 
     @Slot(str, int)
     def moveBy(self, card_id: str, delta: int) -> None:
@@ -726,12 +766,15 @@ class DrawerUiController(QObject):
         if card is None:
             return
         if key in ("autoCollapse", "allowSwipe"):
-            card[key] = bool(value)
+            new_val: Any = bool(value)
         elif key in _BEHAVIOR_LIMITS:
-            card[key] = _clamp_behavior(key, value)
+            new_val = _clamp_behavior(key, value)
         else:
             return
-        self._emit_cards()
+        if card.get(key) == new_val:
+            return
+        card[key] = new_val
+        self.cardBehaviorChanged.emit(card_id, key, new_val)
         self._refresh_dirty()
 
     @Slot(str, bool)
@@ -952,6 +995,7 @@ class DrawerUiController(QObject):
                 except Exception as exc:
                     logger.error("模块 %s 配置保存失败: %s", cid, exc)
                     return False
+        self._loaded_size_overrides = {card["id"]: card["height"] for card in self._cards}
         self._saved_snapshot = self._snapshot()
         if self._dirty:
             self._dirty = False

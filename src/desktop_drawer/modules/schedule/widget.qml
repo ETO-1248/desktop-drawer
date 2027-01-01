@@ -1,6 +1,6 @@
 import QtQuick
 
-// 官方日程 / 课表模块桌面抽屉内容（原生兼容 ClassIsland / CSES 课表，带实时进度与倒计时胶囊）
+// 官方日程 / 课表模块桌面抽屉内容（原生兼容 ClassIsland / CSES 课表，课程名高对比强调 + 实时进度与倒计时胶囊）
 Item {
     id: root
 
@@ -32,8 +32,8 @@ Item {
             schedFlick.contentY = 0
             return
         }
-        const rowH = 30
-        const targetY = Math.max(0, activeIndex * rowH - rowH * 0.5)
+        const rowStride = schedArea.baseRowHeight + schedColumn.spacing
+        const targetY = Math.max(0, activeIndex * rowStride - rowStride * 0.45)
         const maxY = Math.max(0, schedFlick.contentHeight - schedFlick.height)
         schedFlick.contentY = Math.min(targetY, maxY)
     }
@@ -49,18 +49,24 @@ Item {
         anchors.topMargin: 10
         anchors.bottomMargin: 12
 
-        // 顶部轻巧课表信息行（空间足够时显示）
+        readonly property int subjectSize: Math.max(14, Math.min(18, Math.round(height * 0.115)))
+        readonly property int currentSubjectSize: subjectSize + 2
+        readonly property int baseRowHeight: Math.max(28, subjectSize + 13)
+        readonly property int currentRowHeight: Math.max(34, currentSubjectSize + 16)
+
+        // 顶部课表信息行（空间足够时显示，提亮可读性）
         Text {
             id: headerLabel
-            visible: schedArea.height >= 86 && root.headerText !== ""
+            visible: schedArea.height >= 88 && root.headerText !== ""
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
             text: root.headerText
-            color: root.inkSoft
+            color: root.ink
+            opacity: 0.78
             elide: Text.ElideRight
             font.family: ctrl.effectiveAppFont
-            font.pixelSize: 10
+            font.pixelSize: 11
             font.weight: Font.Medium
         }
 
@@ -74,9 +80,11 @@ Item {
             text: root.allDone
                 ? root.t("schedule.allDone", "All classes finished today")
                 : root.t("schedule.empty", "No classes scheduled today")
-            color: root.inkSoft
+            color: root.ink
+            opacity: 0.82
             font.family: ctrl.effectiveAppFont
-            font.pixelSize: 12
+            font.pixelSize: 14
+            font.weight: Font.Medium
         }
 
         Flickable {
@@ -111,14 +119,14 @@ Item {
                         readonly property bool isDone: modelData.status === "done"
 
                         width: schedColumn.width
-                        height: isCurrent ? 28 : 23
-                        opacity: isDone ? 0.48 : 1.0
+                        height: isCurrent ? schedArea.currentRowHeight : schedArea.baseRowHeight
+                        opacity: isDone ? 0.62 : 1.0
 
-                        // 正在进行的课程底纹进度条
+                        // 正在进行的课程底纹进度条 + 左侧强调竖条
                         Rectangle {
                             visible: isCurrent
                             anchors.fill: parent
-                            radius: 7
+                            radius: 8
                             color: root.surfaceSubtle
                             clip: true
 
@@ -126,9 +134,21 @@ Item {
                                 anchors.left: parent.left
                                 anchors.top: parent.top
                                 anchors.bottom: parent.bottom
-                                width: Math.max(6, Math.round(parent.width * Math.max(0, Math.min(1, modelData.progress))))
-                                color: root.accentSoft
+                                width: Math.max(8, Math.round(parent.width * Math.max(0, Math.min(1, modelData.progress))))
+                                color: root.accent
+                                opacity: 0.22
                                 Behavior on width { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+                            }
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.topMargin: 5
+                                anchors.bottomMargin: 5
+                                width: 3
+                                radius: 2
+                                color: root.accent
                             }
                         }
 
@@ -136,19 +156,20 @@ Item {
                         Rectangle {
                             id: timeChip
                             anchors.left: parent.left
-                            anchors.leftMargin: isCurrent ? 3 : 0
+                            anchors.leftMargin: isCurrent ? 7 : 0
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 44
-                            height: 20
+                            width: 48
+                            height: isCurrent ? 24 : 22
                             radius: 6
                             color: isCurrent ? root.accent : (isNext ? root.accentSoft : root.surfaceSubtle)
 
                             Text {
                                 anchors.centerIn: parent
                                 text: modelData.start
-                                color: isCurrent ? "#FFFFFF" : (isNext ? root.accent : root.inkMuted)
+                                color: isCurrent ? "#FFFFFF" : (isNext ? root.accent : root.ink)
+                                opacity: (isCurrent || isNext) ? 1.0 : 0.85
                                 font.family: ctrl.effectiveAppFont
-                                font.pixelSize: 10
+                                font.pixelSize: 11
                                 font.weight: Font.DemiBold
                             }
                         }
@@ -158,11 +179,11 @@ Item {
                             id: statusBadge
                             visible: modelData.badge !== ""
                             anchors.right: parent.right
-                            anchors.rightMargin: isCurrent ? 4 : 0
+                            anchors.rightMargin: isCurrent ? 6 : 0
                             anchors.verticalCenter: parent.verticalCenter
-                            width: badgeText.implicitWidth + 12
-                            height: 18
-                            radius: 9
+                            width: badgeText.implicitWidth + 14
+                            height: isCurrent ? 22 : 20
+                            radius: 10
                             color: isCurrent ? root.accentSoft : root.okBg
 
                             Text {
@@ -171,26 +192,48 @@ Item {
                                 text: modelData.badge
                                 color: isCurrent ? root.accent : root.okInk
                                 font.family: ctrl.effectiveAppFont
-                                font.pixelSize: 10
-                                font.weight: Font.Medium
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
                             }
                         }
 
-                        // 中间课程名（及可选教师/地点）
-                        Text {
+                        // 中间：加粗高对比课程名称 + 次级弱化教师/地点信息
+                        Row {
                             anchors.left: timeChip.right
-                            anchors.leftMargin: 8
+                            anchors.leftMargin: 9
                             anchors.right: statusBadge.visible ? statusBadge.left : parent.right
-                            anchors.rightMargin: statusBadge.visible ? 6 : 4
+                            anchors.rightMargin: statusBadge.visible ? 8 : 4
                             anchors.verticalCenter: parent.verticalCenter
-                            elide: Text.ElideRight
-                            text: modelData.teacher !== ""
-                                ? (modelData.subject + " · " + modelData.teacher)
-                                : modelData.subject
-                            color: (isCurrent || isNext) ? root.ink : root.inkMuted
-                            font.family: ctrl.effectiveAppFont
-                            font.pixelSize: isCurrent ? 13 : 12
-                            font.weight: isCurrent ? Font.DemiBold : (isNext ? Font.Medium : Font.Normal)
+                            spacing: 6
+                            clip: true
+
+                            Text {
+                                id: subjectText
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, parent.width)
+                                elide: Text.ElideRight
+                                text: modelData.subject
+                                color: root.ink
+                                opacity: isCurrent ? 1.0 : (isNext ? 0.96 : 0.90)
+                                font.family: ctrl.effectiveAppFont
+                                font.pixelSize: isCurrent
+                                    ? schedArea.currentSubjectSize
+                                    : (isNext ? schedArea.subjectSize + 1 : schedArea.subjectSize)
+                                font.weight: isCurrent ? Font.Bold : Font.DemiBold
+                            }
+
+                            Text {
+                                visible: modelData.teacher !== "" && (parent.width - subjectText.width - parent.spacing) > 24
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, parent.width - subjectText.width - parent.spacing)
+                                elide: Text.ElideRight
+                                text: "· " + modelData.teacher
+                                color: root.ink
+                                opacity: 0.65
+                                font.family: ctrl.effectiveAppFont
+                                font.pixelSize: Math.max(11, schedArea.subjectSize - 2)
+                                font.weight: Font.Normal
+                            }
                         }
                     }
                 }

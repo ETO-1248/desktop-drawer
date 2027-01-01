@@ -32,16 +32,43 @@ Column {
         title: root.t("banner.settings.rotateInterval", "Auto-rotate interval")
 
         Slider {
+            id: rotateSlider
             Layout.preferredWidth: 170
             from: 0
             to: 30
             stepSize: 1
-            value: Math.min(30, root.bridge ? root.bridge.rotateIntervalSec : 7)
-            onMoved: {
-                if (!root.bridge)
-                    return
+            snapMode: Slider.SnapOnRelease
+
+            function effectiveSec() {
                 const v = Math.round(value)
-                root.bridge.setRotateIntervalSec(v > 0 && v < 3 ? 3 : v)
+                return v > 0 && v < 3 ? 3 : v
+            }
+
+            Component.onCompleted: value = Math.min(30, root.bridge ? root.bridge.rotateIntervalSec : 7)
+
+            Connections {
+                target: root
+                function onBridgeChanged() {
+                    if (!rotateSlider.pressed && root.bridge)
+                        rotateSlider.value = Math.min(30, root.bridge.rotateIntervalSec)
+                }
+            }
+            Connections {
+                target: root.bridge
+                ignoreUnknownSignals: true
+                function onConfigChanged() {
+                    if (!rotateSlider.pressed && root.bridge)
+                        rotateSlider.value = Math.min(30, root.bridge.rotateIntervalSec)
+                }
+            }
+
+            onMoved: {
+                if (!pressed && root.bridge)
+                    root.bridge.setRotateIntervalSec(effectiveSec())
+            }
+            onPressedChanged: {
+                if (!pressed && root.bridge)
+                    root.bridge.setRotateIntervalSec(effectiveSec())
             }
         }
         Text {
@@ -50,7 +77,7 @@ Column {
             typography: Typography.Caption
             color: Theme.currentTheme.colors.textSecondaryColor
             text: {
-                const s = root.bridge ? root.bridge.rotateIntervalSec : 7
+                const s = rotateSlider.effectiveSec()
                 return s <= 0
                     ? root.t("banner.settings.rotateOff", "Off")
                     : (s + root.t("banner.settings.secondsUnit", " s"))

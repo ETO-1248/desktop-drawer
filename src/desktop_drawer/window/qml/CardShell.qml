@@ -378,7 +378,11 @@ Item {
                 onCanceled: {
                     root.resizingHeight = false
                     root.resizeStateChanged(false)
-                    root.liveHeight = root.cardHeight
+                    const next = Math.round(root.liveHeight)
+                    if (next !== root.cardHeight)
+                        root.heightCommitted(next)
+                    else
+                        root.liveHeight = root.cardHeight
                 }
             }
         }

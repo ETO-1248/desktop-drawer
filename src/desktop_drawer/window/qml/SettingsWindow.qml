@@ -297,6 +297,14 @@ FluentWindow {
                 }
             }
         }
+        function onCardBehaviorChanged(cardId, key, value) {
+            for (let i = 0; i < drawerModel.count; ++i) {
+                if (drawerModel.get(i).cardId === cardId) {
+                    drawerModel.setProperty(i, key, value)
+                    break
+                }
+            }
+        }
     }
 
     // 防打扰未保存提示：本轮修改中首次切换离开页面时温和提醒 1 次，之后不再重复打扰（关闭时仍有安全确认弹窗）
