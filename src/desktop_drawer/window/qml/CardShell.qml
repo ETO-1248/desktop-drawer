@@ -46,7 +46,7 @@ Item {
     signal moveRequested(int delta)
     signal configureRequested()
     signal heightCommitted(int height)
-    signal resizeStateChanged(bool resizing)
+    signal resizeStateChanged(bool resizing, bool fromTop)
     signal bannerOverflowModeToggleRequested()
 
     visible: !hiddenCard
@@ -354,7 +354,7 @@ Item {
                     startGlobalY = mapToGlobal(mouse.x, mouse.y).y
                     startHeight = root.liveHeight
                     root.resizingHeight = true
-                    root.resizeStateChanged(true)
+                    root.resizeStateChanged(true, resizeHandle.onTop)
                     root.stopAutoCollapse()
                 }
                 onPositionChanged: (mouse) => {
@@ -372,12 +372,12 @@ Item {
                 }
                 onReleased: {
                     root.resizingHeight = false
-                    root.resizeStateChanged(false)
+                    root.resizeStateChanged(false, resizeHandle.onTop)
                     root.heightCommitted(Math.round(root.liveHeight))
                 }
                 onCanceled: {
                     root.resizingHeight = false
-                    root.resizeStateChanged(false)
+                    root.resizeStateChanged(false, resizeHandle.onTop)
                     const next = Math.round(root.liveHeight)
                     if (next !== root.cardHeight)
                         root.heightCommitted(next)

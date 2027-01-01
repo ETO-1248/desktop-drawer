@@ -13,6 +13,8 @@ Window {
     title: ctrl.strings["app.title"] || "DeskDrawer"
 
     property bool cardResizing: false
+    property bool topResizing: false
+    property real lastColumnHeight: 0
     property bool foldAnimating: false
     property bool hostMaskUnlocked: false
 
@@ -247,7 +249,19 @@ Window {
                 x: 2
                 spacing: theme.cardSpacing
                 y: ctrl.dockAnchor === "bottom" ? Math.max(0, flick.height - cardsColumn.height) : 0
-                onHeightChanged: win.scheduleShape(35)
+                onHeightChanged: {
+                    if (win.topResizing && win.lastColumnHeight > 0) {
+                        const prevOverflow = Math.max(0, win.lastColumnHeight - flick.height)
+                        const nextOverflow = Math.max(0, cardsColumn.height - flick.height)
+                        const overflowDelta = nextOverflow - prevOverflow
+                        if (overflowDelta !== 0) {
+                            const maxY = Math.max(0, Math.max(flick.height, cardsColumn.height) - flick.height)
+                            flick.contentY = Math.max(0, Math.min(maxY, flick.contentY + overflowDelta))
+                        }
+                    }
+                    win.lastColumnHeight = cardsColumn.height
+                    win.scheduleShape(35)
+                }
                 onYChanged: win.scheduleShape(35)
 
                 Repeater {
@@ -286,8 +300,10 @@ Window {
                         onBannerOverflowModeToggleRequested: ctrl.setBannerOverflowMode(
                             ctrl.bannerOverflowMode === "scroll" ? "wrap" : "scroll"
                         )
-                        onResizeStateChanged: (resizing) => {
+                        onResizeStateChanged: (resizing, fromTop) => {
                             win.cardResizing = resizing
+                            win.topResizing = resizing && fromTop
+                            win.lastColumnHeight = cardsColumn.height
                             if (resizing) {
                                 win.hostMaskUnlocked = true
                                 resizeEndTimer.stop()
