@@ -60,6 +60,7 @@ Item {
                     : (root.alignMode === "center" ? Text.AlignHCenter : Text.AlignRight)
                 text: root.bridge ? root.bridge.yearMonth : ""
                 color: root.inkMuted
+                font.family: ctrl.effectiveAppFont
                 font.pixelSize: clockArea.ymSize
                 font.weight: Font.Normal
                 font.letterSpacing: 0.4
@@ -76,6 +77,7 @@ Item {
                     anchors.bottomMargin: Math.max(3, Math.round(clockArea.timeSize * 0.1))
                     text: root.bridge ? root.bridge.ampmText : ""
                     color: root.inkMuted
+                    font.family: ctrl.effectiveAppFont
                     font.pixelSize: clockArea.ampmSize
                     font.weight: Font.Medium
                 }
@@ -84,6 +86,7 @@ Item {
                     anchors.bottom: parent.bottom
                     text: root.bridge ? root.bridge.timeText : ""
                     color: root.ink
+                    font.family: ctrl.effectiveAppFont
                     font.pixelSize: clockArea.timeSize
                     font.weight: Font.Medium
                     font.letterSpacing: 0.8
@@ -103,6 +106,7 @@ Item {
                     anchors.bottomMargin: 2
                     text: root.bridge ? root.bridge.lunarText : ""
                     color: root.inkMuted
+                    font.family: ctrl.effectiveAppFont
                     font.pixelSize: clockArea.lunarSize
                     font.weight: Font.Normal
                 }
@@ -112,6 +116,7 @@ Item {
                     anchors.bottom: parent.bottom
                     text: root.bridge ? root.bridge.dateWeekText : ""
                     color: root.ink
+                    font.family: ctrl.effectiveAppFont
                     font.pixelSize: clockArea.dateSize
                     font.weight: Font.Normal
                     font.letterSpacing: 0.3

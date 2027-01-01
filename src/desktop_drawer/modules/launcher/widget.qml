@@ -151,6 +151,7 @@ Item {
             wrapMode: Text.Wrap
             text: root.t("launcher.empty", "Drag desktop icons here to pin")
             color: root.inkSoft
+            font.family: ctrl.effectiveAppFont
             font.pixelSize: 12
         }
 
@@ -222,6 +223,7 @@ Item {
                             elide: Text.ElideRight
                             text: modelData.label
                             color: broken ? root.dangerInk : root.tileInk
+                            font.family: ctrl.effectiveAppFont
                             font.pixelSize: 10
                             font.weight: Font.Medium
                         }
@@ -357,6 +359,7 @@ Item {
                     elide: Text.ElideRight
                     text: root.dragItemLabel
                     color: root.tileInk
+                    font.family: ctrl.effectiveAppFont
                     font.pixelSize: 10
                     font.weight: Font.Medium
                 }
@@ -391,6 +394,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.t("launcher.dragToRemove", "Drop here to remove")
                     color: root.overRemoveZone ? "#FFFFFF" : root.dangerInk
+                    font.family: ctrl.effectiveAppFont
                     font.pixelSize: 10
                     font.weight: Font.Medium
                 }
@@ -422,6 +426,7 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: root.t("launcher.dropToPin", "Release to pin to launcher")
                     color: root.accent
+                    font.family: ctrl.effectiveAppFont
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
                 }

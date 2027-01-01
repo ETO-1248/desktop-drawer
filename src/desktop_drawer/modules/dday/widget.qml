@@ -38,6 +38,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.bridge ? root.bridge.titleText : ""
                 color: root.ink
+                font.family: ctrl.effectiveAppFont
                 font.pixelSize: ddayArea.titleSize
                 font.bold: true
             }
@@ -46,6 +47,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.bridge ? root.bridge.valueText : ""
                 color: root.ink
+                font.family: ctrl.effectiveAppFont
                 font.pixelSize: ddayArea.valueSize
                 font.bold: true
                 lineHeight: 1.0
@@ -56,6 +58,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.bridge ? root.bridge.subtitleText : ""
                 color: root.inkSoft
+                font.family: ctrl.effectiveAppFont
                 font.pixelSize: ddayArea.subSize
             }
         }

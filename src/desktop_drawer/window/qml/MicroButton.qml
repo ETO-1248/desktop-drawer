@@ -40,6 +40,7 @@ Rectangle {
         color: (mouse.containsMouse && root.active)
             ? (root.colors ? root.colors.accent : "#2563EB")
             : (root.colors ? root.colors.inkMuted : "#475569")
+        font.family: ctrl.effectiveAppFont
         font.pixelSize: 12
         font.weight: Font.DemiBold
 

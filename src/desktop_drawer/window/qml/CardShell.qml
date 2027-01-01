@@ -461,6 +461,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.title
                     color: root.colors ? root.colors.ink : "#0F172A"
+                    font.family: ctrl.effectiveAppFont
                     font.pixelSize: 12
                     font.weight: Font.Medium
                 }

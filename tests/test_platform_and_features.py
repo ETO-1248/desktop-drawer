@@ -242,6 +242,27 @@ class FourLocaleParityTest(unittest.TestCase):
                     f"Raw ComboBox found in {path}:{idx}; use ScrollComboBox instead",
                 )
 
+    def test_global_font_wired_to_rinui_and_drawer_texts(self) -> None:
+        settings_qml = (_SRC_ROOT / "window" / "qml" / "SettingsWindow.qml").read_text(encoding="utf-8")
+        self.assertIn("Utils.fontFamily = ctrl.effectiveAppFont", settings_qml)
+
+        drawer_qml = (_SRC_ROOT / "window" / "qml" / "DrawerWindow.qml").read_text(encoding="utf-8")
+        self.assertIn("Rin.Utils.fontFamily = ctrl.effectiveAppFont", drawer_qml)
+
+        targets = [
+            _SRC_ROOT / "window" / "qml" / "CardShell.qml",
+            _SRC_ROOT / "window" / "qml" / "MicroButton.qml",
+            _SRC_ROOT / "window" / "qml" / "DemoCardContent.qml",
+            *_SRC_ROOT.glob("modules/*/widget.qml"),
+        ]
+        for path in targets:
+            text = path.read_text(encoding="utf-8")
+            self.assertIn(
+                "ctrl.effectiveAppFont",
+                text,
+                f"Drawer QML {path} does not bind ctrl.effectiveAppFont",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

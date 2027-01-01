@@ -1,4 +1,5 @@
 import QtQuick
+import RinUI as Rin
 
 Window {
     id: win
@@ -14,6 +15,18 @@ Window {
     property bool cardResizing: false
     property bool foldAnimating: false
     property bool hostMaskUnlocked: false
+
+    function syncDrawerFont() {
+        if (ctrl.effectiveAppFont)
+            Rin.Utils.fontFamily = ctrl.effectiveAppFont
+    }
+
+    Component.onCompleted: syncDrawerFont()
+
+    Connections {
+        target: ctrl
+        function onFontChanged() { win.syncDrawerFont() }
+    }
 
     onClosing: Qt.quit()
 

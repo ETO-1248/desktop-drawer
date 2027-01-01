@@ -61,6 +61,7 @@ Item {
             anchors.centerIn: parent
             text: root.t("news.empty", "No announcements")
             color: root.inkSoft
+            font.family: ctrl.effectiveAppFont
             font.pixelSize: 12
         }
 
@@ -109,6 +110,7 @@ Item {
                                 anchors.centerIn: parent
                                 text: modelData.tag
                                 color: root.tagInkFor(modelData.level)
+                                font.family: ctrl.effectiveAppFont
                                 font.pixelSize: 10
                                 font.weight: Font.DemiBold
                             }
@@ -125,6 +127,7 @@ Item {
                             elide: Text.ElideRight
                             text: modelData.text
                             color: root.ink
+                            font.family: ctrl.effectiveAppFont
                             font.pixelSize: 12
                             lineHeight: 1.32
                         }
@@ -147,6 +150,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: (root.pageIndex + 1) + " / " + root.pageCount
                 color: root.inkSoft
+                font.family: ctrl.effectiveAppFont
                 font.pixelSize: 10
             }
 

@@ -109,7 +109,7 @@ Item {
                     color: root.resolvedTextColor
                     linkColor: root.accent
                     font.pixelSize: root.fontSize
-                    font.family: root.customFont !== "" ? root.customFont : undefined
+                    font.family: root.customFont !== "" ? root.customFont : ctrl.effectiveAppFont
                     font.weight: Font.Medium
                     lineHeight: 1.32
                     onLinkActivated: (link) => {
@@ -171,7 +171,7 @@ Item {
                         color: root.resolvedTextColor
                         linkColor: root.accent
                         font.pixelSize: root.fontSize
-                        font.family: root.customFont !== "" ? root.customFont : undefined
+                        font.family: root.customFont !== "" ? root.customFont : ctrl.effectiveAppFont
                         font.weight: Font.Medium
                         onLinkActivated: (link) => {
                             if (root.bridge)
@@ -189,7 +189,7 @@ Item {
                         color: root.resolvedTextColor
                         linkColor: root.accent
                         font.pixelSize: root.fontSize
-                        font.family: root.customFont !== "" ? root.customFont : undefined
+                        font.family: root.customFont !== "" ? root.customFont : ctrl.effectiveAppFont
                         font.weight: Font.Medium
                         onLinkActivated: (link) => {
                             if (root.bridge)

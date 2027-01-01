@@ -266,13 +266,17 @@ FluentWindow {
         }
     }
 
+    function syncGlobalFont() {
+        if (ctrl.effectiveAppFont) {
+            Utils.fontFamily = ctrl.effectiveAppFont
+            win.font.family = ctrl.effectiveAppFont
+        }
+    }
+
     Connections {
         target: ctrl
         function onCardsChanged() { win.refreshRows() }
-        function onFontChanged() {
-            if (ctrl.effectiveAppFont)
-                win.font.family = ctrl.effectiveAppFont
-        }
+        function onFontChanged() { win.syncGlobalFont() }
         function onDirtyChanged() {
             if (!ctrl.dirty)
                 win.dirtyToastShown = false
@@ -330,8 +334,7 @@ FluentWindow {
     }
 
     Component.onCompleted: {
-        if (ctrl.effectiveAppFont)
-            win.font.family = ctrl.effectiveAppFont
+        syncGlobalFont()
         lastVisitedPage = String(navigationView.currentPage || "")
         refreshRows()
     }
@@ -351,6 +354,7 @@ FluentWindow {
         confirmModalTimer.stop()
         confirmDialog.close()
         if (visible) {
+            syncGlobalFont()
             suppressPageToast = true
             refreshRows()
             if (initialCardId !== "") {

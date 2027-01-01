@@ -200,6 +200,7 @@ Item {
                 font.pixelSize: clockArea.ymSize
                 font.weight: Font.Normal
                 font.letterSpacing: 0.4
+                font.family: ctrl.effectiveAppFont
             }
 
             Text {
@@ -210,6 +211,7 @@ Item {
                 font.weight: Font.Medium
                 font.letterSpacing: 0.8
                 lineHeight: 0.96
+                font.family: ctrl.effectiveAppFont
             }
 
             Row {
@@ -224,6 +226,7 @@ Item {
                     color: root.inkMuted
                     font.pixelSize: clockArea.lunarSize
                     font.weight: Font.Normal
+                    font.family: ctrl.effectiveAppFont
                 }
 
                 Text {
@@ -234,6 +237,7 @@ Item {
                     font.pixelSize: clockArea.dateSize
                     font.weight: Font.Normal
                     font.letterSpacing: 0.3
+                    font.family: ctrl.effectiveAppFont
                 }
             }
         }
@@ -260,6 +264,7 @@ Item {
                 color: root.inkMuted
                 font.pixelSize: ddayArea.titleSize
                 font.weight: Font.Medium
+                font.family: ctrl.effectiveAppFont
             }
 
             Text {
@@ -269,6 +274,7 @@ Item {
                 font.pixelSize: ddayArea.valueSize
                 font.bold: true
                 lineHeight: 1.0
+                font.family: ctrl.effectiveAppFont
             }
         }
     }
@@ -297,6 +303,7 @@ Item {
                 font.pixelSize: weatherArea.citySize
                 font.weight: Font.Medium
                 font.letterSpacing: 0.5
+                font.family: ctrl.effectiveAppFont
             }
 
             Row {
@@ -317,6 +324,7 @@ Item {
                     color: root.ink
                     font.pixelSize: weatherArea.tempSize
                     font.bold: true
+                    font.family: ctrl.effectiveAppFont
                 }
 
                 Text {
@@ -325,6 +333,7 @@ Item {
                     color: root.inkMuted
                     font.pixelSize: weatherArea.condSize
                     font.weight: Font.Medium
+                    font.family: ctrl.effectiveAppFont
                 }
             }
         }
@@ -363,7 +372,7 @@ Item {
                             text: modelData.time
                             color: index === 0 ? root.accent : root.inkMuted
                             font.pixelSize: 11
-                            font.family: "Consolas"
+                            font.family: ctrl.effectiveAppFont
                             font.weight: Font.DemiBold
                         }
                     }
@@ -385,6 +394,7 @@ Item {
                             color: root.okInk
                             font.pixelSize: 10
                             font.weight: Font.Medium
+                            font.family: ctrl.effectiveAppFont
                         }
                     }
 
@@ -399,6 +409,7 @@ Item {
                         color: index === 0 ? root.ink : root.inkMuted
                         font.pixelSize: 12
                         font.weight: index === 0 ? Font.Medium : Font.Normal
+                        font.family: ctrl.effectiveAppFont
                     }
                 }
             }
@@ -471,6 +482,7 @@ Item {
                     font.weight: Font.Medium
                     lineHeight: 1.32
                     onLinkActivated: (link) => Qt.openUrlExternally(link)
+                    font.family: ctrl.effectiveAppFont
                 }
             }
 
@@ -526,6 +538,7 @@ Item {
                         font.pixelSize: 20
                         font.weight: Font.Medium
                         onLinkActivated: (link) => Qt.openUrlExternally(link)
+                        font.family: ctrl.effectiveAppFont
                     }
 
                     Text {
@@ -540,6 +553,7 @@ Item {
                         font.pixelSize: 20
                         font.weight: Font.Medium
                         onLinkActivated: (link) => Qt.openUrlExternally(link)
+                        font.family: ctrl.effectiveAppFont
                     }
 
                     SequentialAnimation on x {
@@ -616,6 +630,7 @@ Item {
                         color: modeMouse.containsMouse ? root.accent : root.inkMuted
                         font.pixelSize: 10
                         font.weight: Font.Medium
+                        font.family: ctrl.effectiveAppFont
                     }
 
                     MouseArea {
@@ -712,6 +727,7 @@ Item {
                             color: root.accent
                             font.pixelSize: 10
                             font.weight: Font.DemiBold
+                            font.family: ctrl.effectiveAppFont
                         }
                     }
 
@@ -728,6 +744,7 @@ Item {
                         color: root.ink
                         font.pixelSize: 12
                         lineHeight: 1.3
+                        font.family: ctrl.effectiveAppFont
                     }
                 }
             }
@@ -789,6 +806,7 @@ Item {
                         font.pixelSize: 10
                         font.weight: Font.Medium
                         lineHeight: 1.18
+                        font.family: ctrl.effectiveAppFont
                     }
 
                     MouseArea {
