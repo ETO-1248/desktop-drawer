@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# DeskDrawer runtime user data
+data/modules/launcher/shortcuts/
+logs/

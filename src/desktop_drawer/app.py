@@ -16,7 +16,7 @@ from desktop_drawer.utils.assets import (
     load_app_icon,
     register_bundled_fonts,
 )
-from desktop_drawer.utils.logging_ctl import configure_logging
+from desktop_drawer.utils.logging_ctl import close_logging, configure_logging
 from desktop_drawer.utils.safe_mode import (
     apply_safe_mode,
     handle_fatal_error,
@@ -98,6 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         app.aboutToQuit.connect(settings.release)
         app.aboutToQuit.connect(controller.dispose)
         app.aboutToQuit.connect(tray.hide)
+        app.aboutToQuit.connect(close_logging)
 
         # 平稳运行 50 秒后重置短时崩溃重启计数
         QTimer.singleShot(50_000, reset_safe_restart_history)

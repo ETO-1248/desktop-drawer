@@ -81,7 +81,8 @@ class DdayModuleModelTest(unittest.TestCase):
     def test_dday_modes_and_date_diff(self) -> None:
         scan_locales = LocaleManager(_CORE_LOCALES, language="zh_CN")
         scan_locales.register_namespace("official:dday", _SRC_ROOT / "modules/dday/locales")
-        tr = lambda k, **kw: scan_locales.tr(k, namespace="official:dday", **kw)
+        def tr(k: str, **kw):
+            return scan_locales.tr(k, namespace="official:dday", **kw)
 
         today = date(2027, 1, 1)
         future = format_dday_item(

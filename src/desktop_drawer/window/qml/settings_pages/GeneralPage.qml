@@ -270,5 +270,24 @@ FluentPage {
                 }
             }
         }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_document_edit_20_regular"
+            title: ctrl.strings["settings.external.configFiles"] || "Configuration files"
+            description: ctrl.strings["settings.external.configFilesDesc"] || "Open JSON files in your system text editor (lowest priority; prompts before overwriting)"
+
+            Button {
+                icon.name: "ic_fluent_open_20_regular"
+                text: "settings.json"
+                onClicked: ctrl.openConfigFile("settings")
+            }
+
+            Button {
+                icon.name: "ic_fluent_open_20_regular"
+                text: "layout.json"
+                onClicked: ctrl.openConfigFile("layout")
+            }
+        }
     }
 }

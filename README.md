@@ -4,12 +4,12 @@
 
 基于 **Python 3.11+ / PySide6 / RinUI**，采用**无外框、每卡独立抽屉**与全组件独立子包设计，支持单卡独立收起与行为控制、换序（`↑`/`↓`）、高度调整、独立大型设置窗口（总控）、单插件错误隔离与原子存盘。
 
-> **当前状态（`v0.1.0-beta.1`）**：Windows 桌面版主要功能已落地——右侧无框抽屉主窗口、独立总控设置窗口、RinUI 托盘菜单、7 个官方组件（`clock` / `dday` / `news` / `schedule` / `banner` / `launcher` / `weather`）、**第三方插件完整加载链路（扫描、校验、挂载、卡片注册、布局与墓碑持久化、可选总控设置页）**、4 种语言（`zh_CN` / `zh_TW` / `en_US` / `ja_JP`）、主题与全局字体、NTP 校时、开机自启、日志控制、教学安全模式、关于页与更新检查、原子持久化与 Schema 迁移。**背景层 Z-order 驻留、多屏/DPI 重算，以及第三方插件的管理/启用禁用 UI、墓碑清理 UI、热重载、权限沙箱与 Linux 适配仍在规划中**。详见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)、[`docs/plugins.md`](./docs/plugins.md) 与 [`docs/handover-notes.md`](./docs/handover-notes.md)。
+> **当前状态（`v0.1.0-beta.1`）**：Windows 桌面版主要功能已落地——右侧无框抽屉主窗口、**窗口层级驻留（`host/z_order.py`）与多屏/DPI 自适应贴边重算（`window/dpi_utils.py`）**、独立总控设置窗口、RinUI 托盘菜单、7 个官方组件（`clock` / `dday` / `news` / `schedule` / `banner` / `launcher` / `weather`）、**第三方插件完整加载链路**、**外部编辑器兜底打开与外部修改检测提示**、4 种语言（`zh_CN` / `zh_TW` / `en_US` / `ja_JP`）、主题与全局字体、NTP 校时、开机自启、日志控制、教学安全模式、关于页与更新检查、原子持久化与 Schema 迁移、Windows 打包脚本。**第三方插件管理（启用/禁用 UI）、墓碑清理 UI、热重载、权限沙箱、共享调度重构与 Linux/macOS 适配仍在规划中**。详见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)、[`docs/plugins.md`](./docs/plugins.md) 与 [`docs/handover-notes.md`](./docs/handover-notes.md)。
 
 ## 平台支持
 
 - 当前仅面向 **Windows 10/11 x64**（开发验证环境：Windows x64 / Python 3.14.0 / PySide6 6.12.1 / RinUI 0.5.0）。
-- 依赖 Windows 专属能力的部分：启动器的 `.lnk` / `.url` 解析与 Win32 图标提取、开机自启（注册表 Run 键）、安全模式的系统错误弹窗抑制与静默重启、托盘低完整性（UIPI）检测。
+- 依赖 Windows 专属能力的部分：窗口层级驻留（Win32 `SetWindowPos` / `WS_EX_NOACTIVATE`）、启动器的 `.lnk` / `.url` 解析与 Win32 图标提取、开机自启（注册表 Run 键）、安全模式的系统错误弹窗抑制与静默重启、托盘低完整性（UIPI）检测。
 - **Linux / macOS 尚未适配**：Qt/QML 与核心模块本身基本跨平台，但启动器、自启动与窗口层级需要单独实现；未验证的平台不在当前支持范围内。
 
 ## 本地开发环境
@@ -34,24 +34,42 @@ python -m venv ..\.venv
 # 等价的模块入口：..\.venv\Scripts\python -m desktop_drawer
 ```
 
+## Windows 打包
+
+仓库提供可重复的 PyInstaller `onedir` 打包脚本 [`scripts/build_windows.ps1`](./scripts/build_windows.ps1)（打包工具 PyInstaller 不作为运行期依赖写入 `pyproject.toml`）：
+
+```powershell
+# 1. 一次性安装 PyInstaller 到仓库外虚拟环境
+..\.venv\Scripts\python -m pip install pyinstaller
+
+# 2. 执行打包（默认输出到仓库外的 ..\dist\DeskDrawer，中间文件在 ..\build\DeskDrawer）
+.\scripts\build_windows.ps1
+
+# 可选：自定义 Python 路径 / 输出目录 / 构建后离屏冒烟验证
+.\scripts\build_windows.ps1 -PythonExe "..\.venv\Scripts\python.exe" -OutputDir "..\dist" -SmokeTest
+```
+
+- **配置复制策略**：脚本从当前仓库 `data/` 复制默认配置，自动排除 `data/plugins/`、`data/modules/launcher/shortcuts/` 以及 `*.bak` / `*.tmp` 等用户运行时数据，并附带 `LICENSE`、`THIRD_PARTY_NOTICES.md` 与 `Plugin/README.md`。
+- **部署说明**：分发或拷贝时需将**整个 `DeskDrawer/` 目录**一并复制（不能只拷贝 `DeskDrawer.exe`）；第三方插件直接放入 `DeskDrawer.exe` 同级 `Plugin/<plugin_id>/` 目录即可。
+
 ## 核心特性
 
-- **无外框独立抽屉**：不包裹外框底板或总标题栏，圆角卡片直接浮在桌面上；窗口透明无边框，并通过区域 mask 只让卡片与边缘标签接收鼠标，其余区域不拦截点击。整列抽屉可统一靠桌面顶部或底部，**默认靠底**。当前贴边坐标按主屏可用区域计算；**背景层驻留与多屏/DPI 变化重算尚未实现**。
+- **无外框独立抽屉与窗口层级/多屏自适应**：不包裹外框底板或总标题栏，圆角卡片直接浮在桌面上；窗口透明无边框，并通过区域 mask 只让卡片与边缘标签接收鼠标，其余区域不拦截点击。整列抽屉可统一靠桌面顶部或底部（**默认靠底**）；通过 `host/z_order.py` 支持背景层驻留（默认 `background`）/ 普通 / 置顶三种模式，通过 `window/dpi_utils.py` 支持多显示器选择、拔屏自动回退主屏及 DPI/分辨率变化自动重算贴边。
 - **逐抽屉独立行为控制**：**每张卡片即一个独立抽屉**——右上角固定精简 `>` 按钮，点击或右滑仅将该卡片收起为原槽位的右边缘小标签（支持点击/左滑单独拉回），静止态保持极简，悬停显露换序（`↑`/`↓`）、行为设置（齿轮）与底边调高把手（最底部可见卡片的把手移到顶部居中）；**`auto_collapse`（默认关闭）、延迟时间、`allow_swipe`、滑动阈值与防误触死区均按单个抽屉 ID 独立配置**，托盘与总控保留“全部收起 / 全部展开”。
 - **集中式总控设置窗口**：通过系统托盘或卡片悬停齿轮调起独立设置窗口，基于 RinUI `FluentWindow` + 左侧导航，包含：
-  - **抽屉**：批量展开/收起、按可见/隐藏/自动收起筛选、逐抽屉进入详情页（模块设置 + 隐藏/折叠 + 自动收起、延迟、滑动开关、阈值与死区）；
+  - **抽屉**：批量展开/收起、按可见/隐藏/自动收起筛选、逐抽屉进入详情页（模块设置 + 隐藏/折叠 + 外部编辑器打开该组件 `config.json` + 自动收起、延迟、滑动开关、阈值与死区）；
   - **时间与校时**：本地时间 / NTP 时间来源、服务器、自动同步周期与时区偏移（只计算应用内偏移，**绝不修改操作系统时钟**）；
-  - **通用**：界面语言、主题（auto/light/dark）、全局应用字体、列停靠方向、开机自启、教学安全模式、日志开关与清理；
-  - **关于**：版本 / Commit / 运行环境信息、GitHub 仓库与 Issues 入口、MIT 许可证查看、第三方组件声明、更新通道（Release / Main）与检查更新。
-  - 提供显式保存按钮与 `Ctrl+S`、丢弃草稿（Discard）、未保存修改提示与同屏最多 3 条的 Toast 提示；语言/主题先实时作用于当前会话，保存后持久化。
+  - **通用**：界面语言、主题（auto/light/dark）、全局应用字体、列停靠方向、窗口层级、显示屏幕、开机自启、教学安全模式、日志开关与清理、外部编辑器打开 `settings.json` / `layout.json`；
+  - **关于**：版本 / Commit / 运行环境信息、GitHub 仓库 / B站主页 / 问题反馈 / 开源许可证入口、可折叠的 MIT 许可证与第三方组件声明、手动与启动自动检查更新。
+  - 提供显式保存按钮与 `Ctrl+S`、丢弃草稿（Discard）、未保存修改提示、外部修改检测与冲突确认弹窗、同屏最多 3 条的 Toast 提示；语言/主题先实时作用于当前会话，保存后持久化。
 - **多语言支持（i18n）**：核心与各组件子包分别维护 `locales/<lang>.json`（内置 **`zh_CN` / `zh_TW` / `en_US` / `ja_JP`**，按命名空间隔离，支持 `auto` 跟随系统、安全回退链与即时热切换广播，保存后持久化）。
 - **全组件独立子包与物理隔离**：
   - 官方内置模块：`src/desktop_drawer/modules/<mod_id>/`（统一含 `__init__.py`、`plugin.py`（导出 `create_plugin()`）、`widget.py`（Python 桥接）、`widget.qml`（内容视图）、`settings.qml`（总控设置页），并按需包含 `model.py` 等业务文件与 `locales/`）
-  - 第三方插件：`Plugin/<plugin_id>/`（可选目录，不存在时自动跳过；要求 `plugin.py` 入口与 `create_plugin()`，支持可选 `widget.qml` 与 `locales/`；散落单文件、缺入口或重名冲突在扫描期拒载并记入墓碑）
+  - 第三方插件：`Plugin/<plugin_id>/`（默认随仓库存在；要求 `plugin.py` 入口与 `create_plugin()`，支持 `widget.qml`、可选 `settings.qml` 与 `locales/`；散落单文件、缺入口、挂载失败或重名冲突在扫描/挂载期拒载并记入墓碑，修复后自动清除）
   - 错误边界与生命周期容器（`host/container.py`），单个组件异常不会拖垮其他抽屉；网络与重 IO 走后台线程，不阻塞 UI。
-- **原子持久化与配置隔离**：用户配置统一存放在 `data/` 下，走防抖 + 临时文件 + `fsync` + `os.replace` 原子写入，损坏自动留存 `.bak` 回退，支持链式 Schema 迁移；缓存与日志分离到 `.cache/` 与 `logs/`。第三方插件配置落在 `data/plugins/<plugin_id>/`，与官方 `data/modules/` 物理隔离。
+- **原子持久化、配置隔离与外部编辑器兜底**：用户配置统一存放在 `data/` 下，走防抖 + 临时文件 + `fsync` + `os.replace` 原子写入，损坏自动留存 `.bak` 回退，支持链式 Schema 迁移；支持用系统默认文本编辑器打开 `settings.json`、`layout.json` 及各官方/第三方 `config.json`，回到总控、切页或保存前自动检测外部修改并提示重载或二次确认覆盖（绝不静默覆盖未保存草稿）。缓存与日志分离到 `.cache/` 与 `logs/`。
 - **教学安全模式（Safe Mode）**：可在总控“通用”页开关，或启动时加 `--safe-mode`。开启后接管 Qt/QML 消息过滤、屏蔽 Windows 系统级崩溃/错误弹窗；遇到致命异常时尝试静默重启，短时内重启次数超限或拉起失败则直接静默退出；平稳运行 50 秒后重置重启计数。
-- **系统集成**：开机自启（Windows `HKCU\...\Run` 注册表键，冻结版用自身 exe，开发版优先 `pythonw.exe`）；NTP 校时（纯 Python SNTP，仅应用内偏移）；GitHub 更新检查（Release / main 通道，可手动或自动检查，默认关闭）；日志写入 `logs/deskdrawer.log`，2 MB × 3 份轮转，可在总控关闭或一键删除。
+- **系统集成**：开机自启（Windows `HKCU\...\Run` 注册表键，冻结版用自身 exe，开发版优先 `pythonw.exe`）；NTP 校时（纯 Python SNTP，仅应用内偏移）；GitHub 更新检查（优先检测正式 Release，无 Release 时回退主分支最新提交，可手动或启动自动检查，默认关闭）；日志写入 `logs/deskdrawer.log`，2 MB × 3 份轮转，可在总控关闭或一键删除。
 
 ## 内置模块（全部独立子包）
 
@@ -77,14 +95,17 @@ desktop-drawer/
 │   ├── plugins.md             # 第三方插件开发与接入指南
 │   ├── handover-notes.md      # 落地与交接风险提醒
 │   └── rinui-notes.md         # RinUI 用法速查与边界约定（活文档）
+├── scripts/
+│   └── build_windows.ps1      # Windows PyInstaller onedir 打包脚本
 ├── Plugin/                    # 第三方插件安装目录（默认存在，每个插件为独立子包 <plugin_id>/plugin.py）
 ├── data/                      # 统一用户配置目录（随仓库附默认配置，运行时原子更新）
 │   ├── layout.json            # slot_order、尺寸覆写、逐抽屉独立行为与墓碑状态
 │   ├── settings.json          # 全局配置（语言、主题、字体、NTP、窗口层级、目标屏幕、自启、安全模式、更新等）
-│   ├── modules/<mod_id>/config.json     # 官方组件配置（7 个模块各一份）
+│   ├── modules/<mod_id>/config.json     # 官方组件配置（7 个模块各一份；launcher/shortcuts/ 存放运行时快捷方式副本，不入 Git）
 │   └── plugins/<plugin_id>/config.json  # [运行时自动创建] 第三方插件隔离配置
-├── tests/                     # unittest 用例（53 项）
+├── tests/                     # unittest 用例（7 个测试文件、55 项）
 │   ├── test_clock_module.py
+│   ├── test_external_editor.py
 │   ├── test_official_modules.py
 │   ├── test_platform_and_features.py
 │   ├── test_schedule_and_weather.py
@@ -97,7 +118,7 @@ desktop-drawer/
     ├── contracts/             # [已落地] 插件契约（含 i18n 只读接口）与存储路径规则
     ├── persistence/           # [已落地] 原子读写与 Schema 迁移
     ├── host/                  # [已落地] manager（双源扫描与持久化）、container（错误边界）、context（事件总线与隔离上下文）、z_order（窗口层级驻留）
-    ├── utils/                 # [已落地] i18n、assets、autostart、ntp_sync、logging_ctl、safe_mode、about_info
+    ├── utils/                 # [已落地] i18n、assets、autostart、ntp_sync、logging_ctl、safe_mode、about_info、external_editor
     ├── window/                # [已落地] 无框抽屉外壳、dpi_utils（多屏/DPI 贴边重算）、系统托盘与独立总控设置窗口
     │   └── qml/               # UiTheme / CardShell / DemoCardContent（无模块内容时的兜底）/ DrawerWindow / SettingsWindow / TrayMenuWindow / MicroButton
     │       ├── settings_pages/ # DrawersPage / DrawerDetailPage / GeneralPage / TimeSyncPage / AboutPage 及各模块包装页

@@ -218,7 +218,7 @@ FluentWindow {
                 ctrl.strings["settings.general.note"] || "",
                 1800
             )
-        } else {
+        } else if (!_externalDialogOpen) {
             showToast(
                 "warning",
                 ctrl.strings["settings.saveFailed"] || "Save failed",
@@ -322,6 +322,59 @@ FluentWindow {
                 }
             }
         }
+        function onConfigOpenFinished(ok, message) {
+            win.showToast(
+                ok ? "success" : "warning",
+                ok
+                    ? (ctrl.strings["settings.external.opened"] || "Opened in system editor")
+                    : (ctrl.strings["settings.external.openFailed"] || "Failed to open config"),
+                message || "",
+                2400
+            )
+        }
+        function onExternalChangesDetected(changedFiles, hasDraft) {
+            if (!win.visible || !changedFiles || changedFiles.length === 0)
+                return
+            win.promptExternalChanges(changedFiles, hasDraft, false)
+        }
+        function onExternalSaveConflict(changedFiles) {
+            if (!changedFiles || changedFiles.length === 0)
+                return
+            win.promptExternalChanges(changedFiles, true, true)
+        }
+    }
+
+    property bool _externalDialogOpen: false
+
+    function promptExternalChanges(changedFiles, hasDraft, fromSave) {
+        if (_externalDialogOpen)
+            return
+        _externalDialogOpen = true
+        externalChangeDialogLoader.active = true
+        if (externalChangeDialogLoader.item) {
+            externalChangeDialogLoader.item.openPrompt(changedFiles, Boolean(hasDraft), Boolean(fromSave))
+        }
+    }
+
+    function forceSaveSettings() {
+        confirmModalTimer.stop()
+        confirmDialog.close()
+        if (ctrl.forceCommitSave()) {
+            dirtyToastShown = false
+            showToast(
+                "success",
+                ctrl.strings["settings.saved"] || "Saved",
+                ctrl.strings["settings.general.note"] || "",
+                1800
+            )
+        } else {
+            showToast(
+                "warning",
+                ctrl.strings["settings.saveFailed"] || "Save failed",
+                "",
+                2800
+            )
+        }
     }
 
     // 防打扰未保存提示：本轮修改中首次切换离开页面时温和提醒 1 次，之后不再重复打扰（关闭时仍有安全确认弹窗）
@@ -344,6 +397,9 @@ FluentWindow {
                 )
             }
             win.lastVisitedPage = nextPage
+            if (win.visible) {
+                ctrl.checkExternalChanges()
+            }
             // 等 333ms 切页过渡动画结束后回收被替换的旧页面，避免连续切换抽屉时内存堆积
             reclaimTimer.fullReclaim = false
             reclaimTimer.interval = 480
@@ -393,6 +449,12 @@ FluentWindow {
         }
     }
 
+    onActiveChanged: {
+        if (active && visible) {
+            ctrl.checkExternalChanges()
+        }
+    }
+
     onVisibleChanged: {
         confirmModalTimer.stop()
         confirmDialog.close()
@@ -407,6 +469,7 @@ FluentWindow {
             Qt.callLater(function() {
                 win.lastVisitedPage = String(navigationView.currentPage || "")
                 win.suppressPageToast = false
+                ctrl.checkExternalChanges()
             })
         } else {
             // 关闭总控后切回轻量首页并释放隐藏窗口的组件缓存与 GPU 离屏纹理
@@ -509,6 +572,96 @@ FluentWindow {
                 text: ctrl.strings["settings.unsaved.cancel"] || "Cancel"
                 flat: true
                 onClicked: confirmDialog.close()
+            }
+        }
+    }
+
+    // 外部编辑器修改检测弹窗（按需懒加载，关闭即销毁）
+    Loader {
+        id: externalChangeDialogLoader
+        active: false
+        sourceComponent: Dialog {
+            id: externalChangeDialog
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            modal: true
+            property var changedFiles: []
+            property bool hasDraft: false
+            property bool fromSave: false
+
+            title: ctrl.strings["settings.external.conflictTitle"] || "Configuration changed externally"
+
+            function openPrompt(files, draft, saving) {
+                changedFiles = files || []
+                hasDraft = Boolean(draft)
+                fromSave = Boolean(saving)
+                open()
+            }
+
+            onClosed: {
+                win._externalDialogOpen = false
+                externalChangeDialogLoader.active = false
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 420
+                spacing: 8
+
+                Text {
+                    Layout.fillWidth: true
+                    typography: Typography.Body
+                    wrapMode: Text.Wrap
+                    color: Theme.currentTheme.colors.textSecondaryColor
+                    text: externalChangeDialog.hasDraft
+                        ? (ctrl.strings["settings.external.conflictDraftDesc"] || "Disk configuration was modified externally while you have unsaved changes. Choose how to proceed:")
+                        : (ctrl.strings["settings.external.conflictCleanDesc"] || "Disk configuration was modified externally. Reload from disk to apply the latest changes?")
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    typography: Typography.Caption
+                    wrapMode: Text.Wrap
+                    color: Theme.currentTheme.colors.textAccentColor
+                    text: (externalChangeDialog.changedFiles || []).join("\n")
+                }
+            }
+
+            footer: DialogButtonBox {
+                Button {
+                    highlighted: !externalChangeDialog.hasDraft
+                    text: externalChangeDialog.hasDraft
+                        ? (ctrl.strings["settings.external.reloadDiscard"] || "Reload (discard draft)")
+                        : (ctrl.strings["settings.external.reload"] || "Reload from disk")
+                    onClicked: {
+                        externalChangeDialog.accept()
+                        if (ctrl.reloadFromDisk()) {
+                            win.refreshRows()
+                            win.showToast(
+                                "success",
+                                ctrl.strings["settings.external.reloaded"] || "Reloaded from disk",
+                                "",
+                                2000
+                            )
+                        }
+                    }
+                }
+
+                Button {
+                    visible: externalChangeDialog.hasDraft
+                    highlighted: true
+                    text: ctrl.strings["settings.external.overwriteDisk"] || "Keep draft & overwrite disk"
+                    onClicked: {
+                        externalChangeDialog.accept()
+                        win.forceSaveSettings()
+                    }
+                }
+
+                Button {
+                    flat: true
+                    text: ctrl.strings["settings.unsaved.cancel"] || "Cancel"
+                    onClicked: externalChangeDialog.reject()
+                }
             }
         }
     }

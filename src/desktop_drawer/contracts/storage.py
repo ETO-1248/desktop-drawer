@@ -110,10 +110,6 @@ class StorageRoots:
             return self.module_config_path(component_id)
         return self.plugin_config_path(component_id)
 
-    def weather_sources_path(self) -> Path:
-        """天气源定义库路径：data/modules/weather/sources.json。"""
-        return self.data_root / "modules" / "weather" / "sources.json"
-
     def cache_dir_for(self, source: PluginSource, component_id: str) -> Path:
         """运行时缓存目录：.cache/<source>/<id>/（不入 data/）。"""
         safe_id = self.validate_component_id(component_id)

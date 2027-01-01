@@ -213,6 +213,19 @@ FluentPage {
                 }
             }
         }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_document_edit_20_regular"
+            title: ctrl.strings["settings.external.openModuleConfig"] || "Module config file"
+            description: (page.cardSource === "third_party" ? "data/plugins/" : "data/modules/") + page.targetCardId + "/config.json"
+
+            Button {
+                icon.name: "ic_fluent_open_20_regular"
+                text: ctrl.strings["settings.external.openInEditor"] || "Open in Editor"
+                onClicked: ctrl.openConfigFile(page.targetCardId)
+            }
+        }
     }
 
     // 分组 2：自动收起与手势

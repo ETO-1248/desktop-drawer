@@ -27,7 +27,11 @@ from desktop_drawer.contracts.storage import (
 )
 from desktop_drawer.host.container import PluginContainer
 from desktop_drawer.host.context import EventBus, HostContextImpl
-from desktop_drawer.host.manager import HostManager
+from desktop_drawer.host.manager import (
+    HostManager,
+    default_layout_dict,
+    default_settings_dict,
+)
 from desktop_drawer.host.z_order import apply_qt_window_z_order, normalize_z_order_mode
 from desktop_drawer.window.dpi_utils import (
     compute_drawer_geometry,
@@ -55,8 +59,13 @@ from desktop_drawer.utils.assets import (
     preferred_harmony_family,
 )
 from desktop_drawer.utils.autostart import is_autostart_enabled, set_autostart_enabled
+from desktop_drawer.utils.external_editor import (
+    file_fingerprint,
+    open_config_in_editor,
+    resolve_config_target,
+)
 from desktop_drawer.utils.i18n import LocaleManager
-from desktop_drawer.utils.logging_ctl import configure_logging, delete_logs
+from desktop_drawer.utils.logging_ctl import close_logging, configure_logging, delete_logs
 from desktop_drawer.utils.safe_mode import apply_safe_mode
 from desktop_drawer.utils.ntp_sync import (
     DEFAULT_NTP_SERVER,
@@ -149,6 +158,9 @@ class DrawerUiController(QObject):
     updateCheckFinished = Signal(bool, str)
     dirtyChanged = Signal()
     settingsRequested = Signal(str)
+    externalChangesDetected = Signal("QVariantList", bool)
+    externalSaveConflict = Signal("QVariantList")
+    configOpenFinished = Signal(bool, str)
 
     # 后台 NTP / 更新线程回到 Qt 主线程的内部信号
     _ntpResultReady = Signal(object)
@@ -247,6 +259,8 @@ class DrawerUiController(QObject):
             QTimer.singleShot(3000, lambda: self._start_update_check(manual=False))
 
         self._saved_snapshot = self._snapshot()
+        self._disk_fingerprints: dict[str, str | None] = {}
+        self._capture_disk_fingerprints()
 
     # ---------- 时间提供器（供各独立模块复用，不改系统时间） ----------
     def current_time(self) -> datetime:
@@ -440,7 +454,6 @@ class DrawerUiController(QObject):
     licenseText = Property(str, lambda self: self._license_text, constant=True)
     thirdPartyProjects = Property("QVariantList", lambda self: list(self._third_party_projects), constant=True)
 
-    updateChannel = Property(str, lambda self: self._update_channel, notify=updateStateChanged)
     autoCheckUpdates = Property(bool, lambda self: self._auto_check_updates, notify=updateStateChanged)
     checkingUpdates = Property(bool, lambda self: self._checking_updates, notify=updateStateChanged)
     updateAvailable = Property(bool, lambda self: self._update_available, notify=updateStateChanged)
@@ -949,6 +962,8 @@ class DrawerUiController(QObject):
             )
             if not result.ok:
                 logger.warning("即时保存抽屉高度失败 (%s=%d): %s", card_id, height, result.message)
+            else:
+                self._disk_fingerprints["layout.json"] = file_fingerprint(self._host.layout_path)
         except Exception as exc:
             logger.warning("即时保存抽屉高度异常 (%s=%d): %s", card_id, height, exc)
 
@@ -1185,15 +1200,6 @@ class DrawerUiController(QObject):
         return delete_logs(self._host.roots.logs_root, keep_disabled=self._disable_logs)
 
     # ---------- 关于与更新槽 ----------
-    @Slot(str)
-    def setUpdateChannel(self, channel: str) -> None:
-        ch = "main" if str(channel).strip().lower() == "main" else "release"
-        if ch == self._update_channel:
-            return
-        self._update_channel = ch
-        self.updateStateChanged.emit()
-        self._refresh_dirty()
-
     @Slot(bool)
     def setAutoCheckUpdates(self, enabled: bool) -> None:
         val = bool(enabled)
@@ -1290,11 +1296,119 @@ class DrawerUiController(QObject):
             return None
         return view.bridge
 
-    # ---------- 显式保存 / 放弃 ----------
+    # ---------- 外部文本编辑器与外部修改检测 ----------
+    def _watched_config_paths(self) -> dict[str, Path]:
+        if self._host is None:
+            return {}
+        watched: dict[str, Path] = {
+            "settings.json": self._host.settings_path,
+            "layout.json": self._host.layout_path,
+        }
+        data_root = self._host.roots.data_root
+        for cid, container in self._containers.items():
+            cfg_path = container.context.config_path
+            try:
+                rel = cfg_path.relative_to(data_root).as_posix()
+            except ValueError:
+                rel = f"{container.manifest.source.value}/{cid}/config.json"
+            watched[rel] = cfg_path
+        return watched
+
+    def _capture_disk_fingerprints(self) -> None:
+        self._disk_fingerprints = {
+            rel: file_fingerprint(path) for rel, path in self._watched_config_paths().items()
+        }
+
+    @Slot(result="QVariantList")
+    def checkExternalChanges(self) -> list[str]:
+        """检测 settings.json、layout.json 与已挂载模块/插件 config.json 是否被外部修改。"""
+        if self._host is None:
+            return []
+        changed: list[str] = []
+        for rel, path in self._watched_config_paths().items():
+            current = file_fingerprint(path)
+            baseline = self._disk_fingerprints.get(rel)
+            if current != baseline:
+                changed.append(rel)
+        changed.sort()
+        if changed:
+            self.externalChangesDetected.emit(changed, self._dirty)
+        return changed
+
     @Slot(result=bool)
-    def commitSave(self) -> bool:
-        """保存当前草稿：写入 layout.json、settings.json、系统设置与各模块 config.json。"""
+    def reloadFromDisk(self) -> bool:
+        """用户确认后从磁盘重新加载全局、布局与所有已挂载模块/插件配置并刷新视图。"""
+        if self._host is None:
+            return False
+        self._load_from_host()
+        for container in self._containers.values():
+            container.apply_settings(container.context.get_config())
+        self._capture_disk_fingerprints()
+        self._saved_snapshot = self._snapshot()
+        if self._dirty:
+            self._dirty = False
+        self.dirtyChanged.emit()
+        self._emit_all_changed()
+        self._event_bus.emit("config_reloaded", {})
+        return True
+
+    @Slot(str, result=bool)
+    def openConfigFile(self, target: str) -> bool:
+        """用系统默认文本编辑器打开 data/ 内的配置文件（settings / layout / 组件 ID）。"""
+        ok, message = self.open_config_file(target)
+        self.configOpenFinished.emit(ok, message)
+        return ok
+
+    def open_config_file(self, target: str, *, opener: Any = None) -> tuple[bool, str]:
+        """内部可注入 opener 的打开配置入口，便于单元测试校验路径与缺失处理。"""
+        if self._host is None:
+            return False, "当前为纯内存演示模式，无本地配置文件"
+        clean = str(target or "").strip()
+        source = PluginSource.OFFICIAL
+        default_factory = None
+        if clean == "settings":
+            default_factory = default_settings_dict
+        elif clean == "layout":
+            default_factory = default_layout_dict
+        else:
+            container = self._containers.get(clean)
+            if container is not None:
+                source = container.manifest.source
+                default_factory = dict
+            else:
+                card = self._find(clean)
+                if card is None:
+                    return False, f"未知配置目标: {clean}"
+                if card.get("source") == PluginSource.THIRD_PARTY.value:
+                    source = PluginSource.THIRD_PARTY
+                default_factory = dict
+
+        try:
+            path = resolve_config_target(self._host.roots, clean, source=source)
+        except ValueError as exc:
+            return False, str(exc)
+
+        ok, detail = open_config_in_editor(
+            path,
+            data_root=self._host.roots.data_root,
+            default_factory=default_factory,
+            opener=opener,
+        )
+        if ok:
+            # 若刚自动创建了默认文件，更新基线指纹以免误报外部修改
+            for rel, watched in self._watched_config_paths().items():
+                if watched == path and self._disk_fingerprints.get(rel) is None:
+                    self._disk_fingerprints[rel] = file_fingerprint(path)
+        return ok, detail
+
+    # ---------- 显式保存 / 放弃 ----------
+    def _do_commit_save(self, *, force_overwrite: bool = False) -> bool:
         if self._host is not None:
+            if not force_overwrite:
+                changed = self.checkExternalChanges()
+                if changed:
+                    self.externalSaveConflict.emit(changed)
+                    return False
             layout_result = self._host.save_layout(self._build_layout())
             if not layout_result.ok:
                 logger.error("layout.json 保存失败: %s", layout_result.message)
@@ -1335,6 +1449,7 @@ class DrawerUiController(QObject):
                 except Exception as exc:
                     logger.error("模块 %s 配置保存失败: %s", cid, exc)
                     return False
+            self._capture_disk_fingerprints()
         self._loaded_size_overrides = {card["id"]: card["height"] for card in self._cards}
         self._saved_snapshot = self._snapshot()
         if self._dirty:
@@ -1343,6 +1458,16 @@ class DrawerUiController(QObject):
         self._event_bus.emit("config_saved", {})
         return True
 
+    @Slot(result=bool)
+    def commitSave(self) -> bool:
+        """保存当前草稿；若检测到外部修改则拒绝静默覆盖并触发冲突提示。"""
+        return self._do_commit_save(force_overwrite=False)
+
+    @Slot(result=bool)
+    def forceCommitSave(self) -> bool:
+        """经用户二次明确确认后，用当前内存草稿覆盖磁盘外部修改。"""
+        return self._do_commit_save(force_overwrite=True)
+
     @Slot()
     def revertToSaved(self) -> None:
         """放弃未保存草稿，恢复到最后一次成功加载/保存的状态。"""
@@ -1350,6 +1475,7 @@ class DrawerUiController(QObject):
             self._load_from_host()
             for container in self._containers.values():
                 container.apply_settings(container.context.get_config())
+            self._capture_disk_fingerprints()
         else:
             self._apply_snapshot(self._saved_snapshot)
             saved_modules = self._saved_snapshot.get("modules", {})
@@ -1368,13 +1494,14 @@ class DrawerUiController(QObject):
         self.settingsRequested.emit(card_id or "")
 
     def dispose(self) -> None:
-        """退出时有序卸载并销毁所有已挂载组件容器，避免残留定时器或句柄。"""
+        """退出时有序卸载并销毁所有已挂载组件容器，并释放文件日志句柄，避免残留定时器或文件锁。"""
         self._ntp_timer.stop()
         for container in list(self._containers.values()):
             container.dispose()
         self._containers.clear()
         self._content_views.clear()
         self._settings_views.clear()
+        close_logging()
 
 
 class DrawerWindow(QObject):

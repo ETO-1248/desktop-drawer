@@ -21,6 +21,12 @@ def _detach_file_handlers(root_logger: logging.Logger) -> None:
                 pass
 
 
+def close_logging() -> None:
+    """关闭并摘除 DeskDrawer 文件日志句柄（用于应用退出或测试清理，避免 Windows 文件锁）。"""
+    pkg_logger = logging.getLogger("desktop_drawer")
+    _detach_file_handlers(pkg_logger)
+
+
 def configure_logging(logs_root: Path, *, disabled: bool = False) -> None:
     """配置或禁用 DeskDrawer 文件日志。
 

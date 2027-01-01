@@ -48,19 +48,19 @@
 - `src/desktop_drawer/window/settings_dialog.py` + `window/qml/SettingsWindow.qml` + `window/qml/settings_pages/`：基于 RinUI `FluentWindow` 的独立总控窗口（左侧导航 + 右侧页面）。页面：`DrawersPage`（批量展开/收起、筛选、逐抽屉列表）、`DrawerDetailPage`（通用抽屉详情 + 通过 `cardSettingsUrl` 加载模块 `settings.qml`）及 7 个模块薄包装页、`GeneralPage`（语言/主题/字体/停靠/自启/安全模式/日志）、`TimeSyncPage`（时间来源与 NTP）、`AboutPage`（版本/运行环境/GitHub/许可证/第三方声明/更新）；支持保存、丢弃草稿、`Ctrl+S`、未保存提示与 Toast。
 - `src/desktop_drawer/window/tray.py` + `window/qml/TrayMenuWindow.qml`：`QSystemTrayIcon` + RinUI 无边框托盘菜单（打开设置、一键展开、一键收起、重新启动、退出）；左键单击/双击打开总控，右键弹出菜单；RinUI 菜单不可用时回退原生 `QMenu`；Windows 下检测低完整性并提示 UIPI。
 - `src/desktop_drawer/modules/`：7 个官方子包全部落地（`clock`、`dday`、`news`、`schedule`、`banner`、`launcher`、`weather`），均实现 `DrawerPlugin` 与 `ConfigurablePlugin`，各含 `settings.qml` 与四种语言 `locales/`，配置位于 `data/modules/<id>/config.json`。
-- `tests/`：仓库内 unittest 用例（当前 42 项，`pytest tests` 全部通过）。
+- `tests/`：仓库内 unittest 用例（7 个测试文件、55 项，全部通过）。
 
 ## 开发者存储约定（用户配置 vs 缓存/日志）
 
 - **唯一用户配置根目录 (`data/`)**：各独立组件（官方模块、第三方插件）的**用户配置文件**（统一使用 `config.json`）一律放在 `data/` 下，禁止写死在代码目录（`src/`、`modules/`、`Plugin/`）或散落到其他自定义路径。
   - 全局与布局配置：`data/layout.json`、`data/settings.json`。
-  - 官方模块配置：`data/modules/<mod_id>/config.json`；同一模块如需多文件配置，放在该模块目录内。当前天气模块只使用 `config.json`，天气源为内置适配器，**不存在 `sources.json`**。
+  - 官方模块配置：`data/modules/<mod_id>/config.json`；启动器运行时管理的快捷方式副本位于 `data/modules/launcher/shortcuts/`（属于用户数据，已加入 `.gitignore`）。当前天气模块只使用 `config.json`，天气源为内置适配器，**不存在 `sources.json`**。
   - 第三方插件配置：`data/plugins/<plugin_id>/config.json`；即使插件 ID 与官方重名，也强制落入 `data/plugins/`，禁止越权读写 `data/modules/`。
 - **非配置运行时产物（与 `data/` 分离）**：图标缓存、天气响应快照、日历导入解析缓存、临时下载文件与运行日志统一写入独立的缓存/日志目录（默认 `.cache/` 与 `logs/`，或系统应用缓存目录），避免污染用户配置备份与 Git 工作区。
 - **内存态为真源与写入优先级 (`SaveSource`)**：
   - 原则：**当前会话内存态为真源，磁盘文件为快照**；`atomic_store.py` 保证单文件原子写，跨文件一致性由宿主在提交期统一协调。
   - 写入来源优先级标记：`settings_hub`（总控显式保存 / `Ctrl+S`）> `drawer_quick`（抽屉高频快调）> `migration`（启动期结构迁移）> `external_editor`（外部文本编辑器兜底，权重最低）。
-  - 检测到外部文本编辑器修改时，仅触发**提示重载或对比**，不得在后台静默合并字段，也**绝不**静默覆盖总控中未保存的内存草稿。
+  - 检测到外部文本编辑器修改时，仅触发**提示重载或二次确认覆盖**，不得在后台静默合并字段，也**绝不**静默覆盖总控中未保存的内存草稿。
 - **损坏备份与 Schema 迁移**：
   - 读取损坏的 JSON 时保留 `.bak` 备份（不覆盖已有较新备份，冲突时附加时间戳）并回退默认值。
   - Schema 迁移采用单步链式升级（`v0 -> v1 -> ...`），异常或目标版本低于磁盘版本时返回结构化 `MigrationReport` 并安全回退，避免静默破坏原数据。
@@ -69,7 +69,7 @@
   - 删除/禁用组件时默认保留 `slot_order` 原位与墓碑记录（`disabled` / `missing` / `incompatible_api` / `conflict_name` / `load_error`），彻底清理配置需用户显式确认。
 - **默认配置基线（v1）**：
   - `layout.json`：`slot_order`（唯一排序真源）、`hidden_slots`、`drawer_anchor`（整列抽屉统一停靠方向：`"bottom"` 默认靠桌面底部 / `"top"` 靠顶部）、`size_overrides`、`tombstones`、`drawer_behaviors`（**按抽屉/组件 ID 独立键存**，如 `clock`、`dday`、`weather`、`schedule`、`launcher`、`banner`、`news` 及第三方插件 ID；每项含 `auto_collapse: false`、`collapse_delay_ms: 800`、`allow_swipe: true`、`swipe_threshold_px: 48`、`touch_deadzone_px: 12`）。
-  - `settings.json`：`theme: "auto"`、`language: "auto"`（跟随系统或显式语言码 `zh_CN` / `zh_TW` / `en_US` / `ja_JP`）、`app_font`、`banner_overflow_mode`（旧版兼容字段）、`z_order_mode: "background"`（当前仅存档占位，未驱动窗口层级）、`time_source: "local"`、`ntp_server`、`ntp_auto_sync`、`ntp_interval_min`、`ntp_tz_offset`、`auto_start`、`disable_logs`、`safe_mode`、`update_channel: "release"`、`auto_check_updates`；另保留早期 `time_sync` 对象作为兼容字段（当前生效的校时字段为顶层 `time_source` / `ntp_*`）。
+  - `settings.json`：`theme: "auto"`、`language: "auto"`（跟随系统或显式语言码 `zh_CN` / `zh_TW` / `en_US` / `ja_JP`）、`app_font`、`banner_overflow_mode`（旧版兼容字段）、`z_order_mode: "background"`（支持 `background` / `normal` / `top`，驱动 `host/z_order.py`）、`target_screen: ""`（目标显示器名称，空串表示主屏）、`time_source: "local"`、`ntp_server`、`ntp_auto_sync`、`ntp_interval_min`、`ntp_tz_offset`、`auto_start`、`disable_logs`、`safe_mode`、`auto_check_updates`；另保留早期 `time_sync` 与 `update_channel` 作为兼容字段（关于页已移除更新通道切换 UI，默认按正式 Release 检查并在无 Release 时回退主分支最新提交）。
 
 ## 界面与交互拓扑
 
@@ -81,10 +81,10 @@
 - **系统托盘与大型独立设置窗口/总控 (`window/tray.py` + `window/settings_dialog.py`)**：通过系统托盘菜单（及卡片悬停齿轮/详情入口）调起独立的左侧大圆角设置窗口，与右侧独立抽屉保持联动。
   - **全量覆盖**：**所有官方模块的全部设置与逐抽屉独立行为页均在总控内可调**；第三方插件通过可选设置面板钩子（`ConfigurablePlugin`）接入总控，未提供钩子时回退到通用抽屉详情页（隐藏/折叠/独立行为设置），不阻断宿主。
   - **显式保存与快捷键**：总控提供明确的**保存**按钮与保存快捷键（如 `Ctrl+S`），经 `persistence/atomic_store.py` 原子写入对应 `config.json`；切换页面、重载或关闭时若存在未保存修改须提示确认。
-  - **外部文本编辑器兜底（规划中，当前未提供界面入口）**：目标设计为总控一键用系统文本编辑器打开对应 `config.json`，该方式优先级最低；外部文件变更仅作低优先级提示与同步（先校验 JSON/结构、防冲突、留 `.bak` 回退），**绝不**静默覆盖总控中未保存的内存草稿。
-  - **全局项（已落地）**：界面语言（`auto` / `zh_CN` / `zh_TW` / `ja_JP` / `en_US`）、主题（auto/light/dark）、应用字体、列停靠方向、时间来源与 NTP 校时、开机自启、教学安全模式、日志开关与清理、关于/许可证/第三方声明、GitHub 更新检查与更新通道（Release / Main）。各模块的专属设置在其抽屉详情页内加载。
+  - **外部文本编辑器兜底与外部修改检测（已落地）**：总控「通用」页提供打开 `data/settings.json` / `data/layout.json` 入口，抽屉详情页提供打开当前官方模块 `data/modules/<id>/config.json` 或第三方插件 `data/plugins/<id>/config.json` 入口（经 `utils/external_editor.py` 校验路径严格位于 `data/` 内，禁止路径穿越，不拼 shell 命令）。在打开/重新激活总控、切换设置页与点击保存前，控制器自动比对 `settings.json`、`layout.json` 与全部已挂载模块/插件 `config.json` 的 SHA-256 指纹：无未保存草稿时提示是否从磁盘重新加载；有未保存草稿时弹出三选一冲突确认（重新加载放弃草稿 / 保留草稿并二次确认覆盖磁盘 / 取消），绝不静默覆盖外部修改或用户草稿。
+  - **全局项（已落地）**：界面语言（`auto` / `zh_CN` / `zh_TW` / `ja_JP` / `en_US`）、主题（auto/light/dark）、应用字体、列停靠方向、窗口层级（`background` / `normal` / `top`）、目标显示器、时间来源与 NTP 校时、开机自启、教学安全模式、日志开关与清理、外部编辑器打开配置文件、关于/许可证/第三方声明与 GitHub 更新检查（手动与启动自动检查，不含更新通道切换 UI）。各模块的专属设置在其抽屉详情页内加载。
 - **UI 栈与视图桥接边界（已落地）**：宿主抽屉主窗口采用 Qt Quick (QML) 自绘壳层（`window/qml/DrawerWindow.qml`、`CardShell.qml`）。模块采用 **宿主统一 QML 卡片壳 + 模块内容 QML（经 `Loader` 加载）+ Python `bridge` 对象**，不使用 `QWidget` 内容视图；`DemoCardContent.qml` 仅在模块未提供内容 QML 时兜底。
-- **层级与停靠策略（规划中，尚未实现）**：目标为所有独立抽屉默认驻留在背景/桌面侧层（全屏与普通窗口之下），严禁长期 `AlwaysOnTop`；**自动收起为可选项、默认关闭，且按单个抽屉 ID 独立配置**。当前窗口为无边框 `Qt.Tool` + 透明背景 + 区域 mask，尚未实现 `host/z_order.py` 的置底/降级/点击穿透层级策略，也未实现多屏/DPI 重算（贴边坐标仅按主屏可用区域计算），`z_order_mode` 目前只是存档占位。后续实现时拆出 **期望模式 + 平台降级模式**，并在验收期覆盖双屏、DPI 缩放切换、全屏演示与 `Win+D` 场景。独立设置窗口按需调起并可最小化/关闭回托盘。
+- **层级与多屏/DPI 停靠策略（已落地，待真机专项验收）**：`host/z_order.py` 拆出期望模式（`background` / `normal` / `top`）与平台生效/降级模式（`EffectiveZOrderMode`），Windows 下默认 `background` 设置 `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` 并以 `HWND_BOTTOM` 压在普通与全屏窗口之下，失败或非 Windows 平台安全降级为 Qt 标志；`window/dpi_utils.py` 负责多屏枚举、目标屏幕选择与拔屏自动回退主屏、负坐标副屏及任务栏避让贴边计算；`DrawerWindow` 监听系统增删屏幕、主屏变更与 DPI/几何变化并防抖重算贴边与层级。双屏热拔插、动态 DPI 缩放、全屏演示与 `Win+D` 仍列为真机待验收项。
 
 ## 多语言与国际化 (i18n)
 
@@ -159,8 +159,11 @@ desktop-drawer/
 │   ├── plugins.md                 # 第三方插件开发与接入指南
 │   ├── handover-notes.md          # 落地与交接风险提醒
 │   └── rinui-notes.md             # RinUI 用法速查与边界约定（活文档）
-├── tests/                         # 仓库内 unittest 用例（53 项）
+├── scripts/
+│   └── build_windows.ps1          # Windows PyInstaller onedir 打包脚本
+├── tests/                         # 仓库内 unittest 用例（7 个文件、55 项）
 │   ├── test_clock_module.py
+│   ├── test_external_editor.py
 │   ├── test_official_modules.py
 │   ├── test_platform_and_features.py
 │   ├── test_schedule_and_weather.py
@@ -237,17 +240,19 @@ desktop-drawer/
 - 7 个官方子包全部交付，各自包含内容视图、桥接对象、`settings.qml` 与四种语言词条。
 - **第三方插件可用链路已打通**：`Plugin/<id>/` 独立子包可被自动扫描、校验、挂载并注册为抽屉卡片（出现在右侧抽屉与总控列表/子导航），完整参与 `layout.json` 的排序/隐藏/高度/行为持久化与可选 `ConfigurablePlugin` 设置保存；扫描与挂载拒载墓碑自动合并落盘（与官方 ID 冲突时使用独立命名空间键避免污染官方组件），插件修复并挂载成功后自动清理对应旧墓碑；仓库附最小示例插件 `docs/examples/hello_counter/` 与开发指南 `docs/plugins.md`。
 - **窗口层级与多屏/DPI 自适应已落地**：`host/z_order.py` 实现 Windows 背景层驻留（`background` / `normal` / `top` 期望模式与平台降级报告）；`window/dpi_utils.py` 实现多屏枚举、目标显示器选择、拔屏自动回退主屏与 DPI/分辨率/任务栏变化自动防抖重算贴边，均已接入总控「通用」页并持久化至 `settings.json`。
-- 自动化验证：全量单元测试（含第三方插件、窗口层级与多屏/DPI 专项测试）与 `ruff` 检查通过。
+- **外部编辑器兜底与 Windows 打包脚本已落地**：`utils/external_editor.py` 提供 `data/` 路径安全校验、外部编辑器打开与 SHA-256 外部修改检测；总控支持无草稿重载与有草稿二次确认覆盖；新增 `scripts/build_windows.ps1` 实现可重复的 PyInstaller `onedir` 构建。
+- 自动化验证：7 个测试文件、55 项单元测试全部通过；`ruff check src tests` 0 错误。
 
 **待办（尚未实现）**
 
 1. **共享工具与统一调度**：`utils/time_utils.py`、`utils/throttler.py`、`utils/paths.py` 与统一调度；收敛各模块自持的 `QTimer`，避免息屏唤醒后扎堆刷新。
-2. **第三方插件管理与安全增强**：插件管理页面（启用/禁用 UI）、墓碑清理 UI、热重载、插件签名与权限沙箱；外部文本编辑器兜底与低优先级外部变更提示。
-3. **平台与发布**：Windows 打包发布流程（当前仅手动用 PyInstaller onedir 构建，构建产物与脚本不随仓库分发）；Linux/macOS 尚未适配，需要为启动器、自启与窗口层级提供平台后端。
-4. **真机验收**：双屏、DPI 缩放、全屏演示、`Win+D`、触屏防误触、单卡自动收起与标签拉出、断网/限流降级、语言热切换与回退、外部编辑冲突保护。
+2. **第三方插件管理与安全增强**：插件管理页面（启用/禁用、安装/卸载 UI）、墓碑清理 UI、热重载、插件签名与权限沙箱。
+3. **跨平台适配**：Linux / macOS 尚未适配，需要为启动器、自启与窗口层级提供平台后端。
+4. **真机验收**：双屏热拔插、动态 DPI 缩放、全屏演示、`Win+D`、触屏防误触、单卡自动收起与标签拉出、断网/限流降级、语言热切换与回退、外部编辑冲突保护。
 
 ## 变更记录
 
+- **v5.2 (2027-01-01)**：修复 Windows 临时目录日志句柄占用（新增 `utils/logging_ctl.py::close_logging()` 并在 `DrawerUiController.dispose()` 与 `app.aboutToQuit` 调用）与 `ruff` E731；统一版本号来源（`pyproject.toml` `0.1.0b1` → `__init__.__version__` → `about_info.APP_VERSION` 展示 `0.1.0-beta.1`）；移除未使用的 `StorageRoots.weather_sources_path()` 与 `updateChannel`/`setUpdateChannel` 死代码；`.gitignore` 增加 `data/modules/launcher/shortcuts/`；实现外部编辑器打开与外部修改检测/冲突确认弹窗；新增 `scripts/build_windows.ps1` 打包脚本；同步 `README.md` 与 `ARCHITECTURE.md`。
 - **v5.1 (2027-01-01)**：补齐第三方插件真正可用链路——合法第三方插件自动注册为抽屉卡片并恢复/持久化 `layout.json` 状态、扫描/挂载墓碑安全合并落盘并在修复后自动清除、新增 `docs/examples/hello_counter/` 示例插件与 `docs/plugins.md` 开发指南；总控页切页异步加载与内存回收优化；版本号升级为 `v0.1.0-beta.1`。
 - **v5 (2027-01-01)**：文档与实现同步——更新已落地能力与当前状态（7 个官方子包、四语言 i18n、RinUI 托盘菜单、总控分页结构、安全模式、NTP、开机自启、日志、关于/更新检查、42 项测试）；修正存储约定（移除不存在的天气 `sources.json`，补充 `settings.json` 生效字段）；明确背景层 Z-order、多屏/DPI、共享调度与外部编辑器兜底仍为规划项；明确当前卡片交互为悬停 `↑`/`↓` 换序与齿轮设置（v4 中的拖拽换序、`i` 详情与常显编辑把手未在现版本实现）；重写目录树与官方模块清单（天气四内置数据源、日程 ClassIsland/CSES 与 `.ics` 导入/URL 订阅、标语全量系统字体等）；同步更新 `README.md`。
 - **v4 (2026-12-31)**：根据 UI/交互原型定稿，将右侧边栏改为**无外框、每卡独立抽屉**形态（取消外层底板与总标题栏，空白区域穿透）；明确每张卡片右上角 `>` 按钮与可选右滑（`allow_swipe`）仅将该卡单独收起为原垂直槽位的右边缘拉出标签，悬停微工具栏承载拖拽换序/`↑↓`/`i` 详情/配置直达与底边调高把手；`layout.json` 的 `drawer_behaviors` 改为按抽屉 ID 独立键存（补入 `allow_swipe` 与默认 `collapse_delay_ms: 800`）；明确 `launcher` 默认采用 4×2 圆角方块磁贴网格；同步更新 `README.md` 与 `docs/rinui-notes.md`。

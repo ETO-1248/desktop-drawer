@@ -6,11 +6,25 @@ from importlib import metadata
 import json
 from pathlib import Path
 import platform
+import re
 import subprocess
 from typing import Any
 from urllib.request import Request, urlopen
 
-APP_VERSION = "0.1.0-beta.1"
+from desktop_drawer import __version__ as PACKAGE_VERSION
+
+
+def format_display_version(raw: str) -> str:
+    """将 PEP 440 版本号（如 0.1.0b1）格式化为易读展示版本（如 0.1.0-beta.1）。"""
+    text = str(raw or "").strip().lstrip("vV")
+    m = re.fullmatch(r"(\d+(?:\.\d+)*)(a|b|rc)(\d+)", text)
+    if m:
+        stage = {"a": "alpha", "b": "beta", "rc": "rc"}[m.group(2)]
+        return f"{m.group(1)}-{stage}.{m.group(3)}"
+    return text or "0.1.0-beta.1"
+
+
+APP_VERSION = format_display_version(PACKAGE_VERSION)
 GITHUB_REPO_OWNER = "ETO-1248"
 GITHUB_REPO_NAME = "desktop-drawer"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}"
@@ -18,7 +32,7 @@ GITHUB_ISSUES_URL = f"{GITHUB_REPO_URL}/issues"
 GITHUB_RELEASES_URL = f"{GITHUB_REPO_URL}/releases"
 BILIBILI_URL = "https://b23.tv/VaU04F1"
 
-_USER_AGENT = "DeskDrawer/0.1 (https://github.com/ETO-1248/desktop-drawer)"
+_USER_AGENT = f"DeskDrawer/{PACKAGE_VERSION} (https://github.com/ETO-1248/desktop-drawer)"
 
 
 def _repo_root() -> Path:
