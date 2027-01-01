@@ -7,6 +7,9 @@
   "launcher.default.6": "小畫家",
   "launcher.default.7": "使用者目錄",
   "launcher.default.8": "專案主頁",
+  "launcher.default.linux.files": "檔案管理員",
+  "launcher.default.linux.terminal": "終端機",
+  "launcher.default.linux.issues": "問題回報",
   "launcher.brokenBadge": "已失效",
   "launcher.empty": "將桌面圖示或捷徑拖曳至此即可釘選",
   "launcher.dropToPin": "放開以釘選到啟動器",
@@ -36,7 +39,7 @@
   "launcher.settings.listTitle": "捷徑清單",
   "launcher.settings.add": "新增捷徑",
   "launcher.settings.labelPlaceholder": "顯示名稱",
-  "launcher.settings.targetPlaceholder": "檔案路徑 / .lnk / 資料夾 / https:// 網址 / 系統指令",
+"launcher.settings.targetPlaceholder": "檔案路徑 / .desktop 捷徑 / 資料夾 / https:// 網址 / 指令",
   "launcher.settings.valid": "可用",
   "launcher.settings.invalid": "目標失效",
   "launcher.settings.newLabel": "新捷徑"

@@ -69,4 +69,4 @@ Copy-Item -Recurse -Force .\docs\examples\hello_counter .\Plugin\hello_counter
 - 墓碑可视化清理 UI
 - 插件热重载
 - 插件签名校验与权限沙箱
-- Linux / macOS 平台适配
+- macOS 平台适配（Linux 已由 `deb` 分支提供适配）

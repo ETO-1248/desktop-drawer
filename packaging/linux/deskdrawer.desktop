@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=DeskDrawer
+Comment=Non-intrusive right-side drawer for classroom displays
+Comment[zh_CN]=面向教学大屏的右侧无框抽屉
+Comment[zh_TW]=面向教學大屏的右側無框抽屜
+Comment[ja_JP]=教室の大型ディスプレイ向け右側ドロワー
+Exec=/opt/deskdrawer/DeskDrawer
+Icon=deskdrawer
+Terminal=false
+Categories=Utility;Education;
+StartupNotify=true
+StartupWMClass=DeskDrawer

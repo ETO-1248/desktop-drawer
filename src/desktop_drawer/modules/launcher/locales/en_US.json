@@ -7,6 +7,9 @@
   "launcher.default.6": "Paint",
   "launcher.default.7": "Home",
   "launcher.default.8": "Homepage",
+  "launcher.default.linux.files": "Files",
+  "launcher.default.linux.terminal": "Terminal",
+  "launcher.default.linux.issues": "Issues",
   "launcher.brokenBadge": "Broken",
   "launcher.empty": "Drag desktop icons or shortcuts here to pin",
   "launcher.dropToPin": "Release to pin to launcher",
@@ -36,7 +39,7 @@
   "launcher.settings.listTitle": "Shortcut list",
   "launcher.settings.add": "Add tile",
   "launcher.settings.labelPlaceholder": "Label",
-  "launcher.settings.targetPlaceholder": "File path / .lnk / folder / https:// URL / command",
+"launcher.settings.targetPlaceholder": "File path / .desktop shortcut / folder / https:// URL / command",
   "launcher.settings.valid": "Valid",
   "launcher.settings.invalid": "Broken",
   "launcher.settings.newLabel": "New Shortcut"

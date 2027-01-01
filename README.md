@@ -4,13 +4,13 @@
 
 基于 **Python 3.11+ / PySide6 / RinUI**，采用**无外框、每卡独立抽屉**与全组件独立子包设计，支持单卡独立收起与行为控制、换序（`↑`/`↓`）、高度调整、独立大型设置窗口（总控）、单插件错误隔离与原子存盘。
 
-> **当前状态（`v0.1.0-beta.1`）**：Windows 桌面版主要功能已落地——右侧无框抽屉主窗口、**窗口层级驻留（`host/z_order.py`）与多屏/DPI 自适应贴边重算（`window/dpi_utils.py`）**、独立总控设置窗口、RinUI 托盘菜单、7 个官方组件（`clock` / `dday` / `news` / `schedule` / `banner` / `launcher` / `weather`）、**第三方插件完整加载链路与独立「插件」管理页（文件夹 / `.zip` 自动校验安装、热挂载、卸载与墓碑清理）**、**外部编辑器兜底打开与外部修改检测提示**、4 种语言（`zh_CN` / `zh_TW` / `en_US` / `ja_JP`）、主题与全局字体、NTP 校时、开机自启、日志控制、教学安全模式、关于页与更新检查、原子持久化与 Schema 迁移、Windows 打包脚本。**插件热重载、权限沙箱、全模块统一调度重构与 Linux/macOS 适配仍在规划中**。详见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)、[`docs/plugins.md`](./docs/plugins.md) 与 [`docs/handover-notes.md`](./docs/handover-notes.md)。
+> **当前状态（`v0.1.0-beta.1`，`deb` 分支）**：Windows 桌面版主要功能已落地——右侧无框抽屉主窗口、**窗口层级驻留（`host/z_order.py`）与多屏/DPI 自适应贴边重算（`window/dpi_utils.py`）**、独立总控设置窗口、RinUI 托盘菜单、7 个官方组件（`clock` / `dday` / `news` / `schedule` / `banner` / `launcher` / `weather`）、**第三方插件完整加载链路与独立「插件」管理页（文件夹 / `.zip` 自动校验安装、热挂载、卸载与墓碑清理）**、**外部编辑器兜底打开与外部修改检测提示**、4 种语言（`zh_CN` / `zh_TW` / `en_US` / `ja_JP`）、主题与全局字体、NTP 校时、开机自启、日志控制、教学安全模式、关于页与更新检查、原子持久化与 Schema 迁移、Windows 打包脚本。**本 `deb` 分支新增 Linux（Debian/Ubuntu）适配与 `.deb` 打包**：XDG 用户目录、`.desktop` 启动器、XDG 开机自启、Linux 侧的 Qt 窗口层级回退和 GitHub Actions 构建工作流。**插件热重载、权限沙箱、全模块统一调度重构与 macOS 适配仍在规划中**。详见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)、[`docs/plugins.md`](./docs/plugins.md) 与 [`docs/handover-notes.md`](./docs/handover-notes.md)。
 
 ## 平台支持
 
-- 当前仅面向 **Windows 10/11 x64**（开发验证环境：Windows x64 / Python 3.14.0 / PySide6 6.12.1 / RinUI 0.5.0）。
-- 依赖 Windows 专属能力的部分：窗口层级驻留（Win32 `SetWindowPos` / `WS_EX_NOACTIVATE`）、启动器的 `.lnk` / `.url` 解析与 Win32 图标提取、开机自启（注册表 Run 键）、安全模式的系统错误弹窗抑制与静默重启、托盘低完整性（UIPI）检测。
-- **Linux / macOS 尚未适配**：Qt/QML 与核心模块本身基本跨平台，但启动器、自启动与窗口层级需要单独实现；未验证的平台不在当前支持范围内。
+- **Windows 10/11 x64 / Windows 11 ARM64**：功能完整（Win32 窗口层级、`.lnk`/`.url` 启动器、注册表自启、Win32 图标提取、低完整性检测）。验证环境：Windows x64 / Python 3.14.0 / PySide6 6.12.1 / RinUI 0.5.0。
+- **Linux x64（Debian/Ubuntu 系，本 `deb` 分支）**：PySide6 运行时随 `.deb` 一起打包，不要求系统已安装 Python 或 PySide6；使用 XDG 用户目录、freedesktop `.desktop` 启动器（解析 Name/Exec/Icon/TryExec 与图标主题）和 XDG autostart。窗口层级在 Linux 上使用 Qt 标志回退（`WindowStaysOnBottomHint` 等，取决于窗口管理器）；Wayland 会话下若存在 XWayland 会自动优先走 `xcb`，纯 Wayland 的贴边/置底/区域 mask 可能受限。
+- **macOS 尚未适配**。Linux 桌面环境差异较大，托盘（GNOME 需要 AppIndicator 扩展）、窗口层级与输入法需在目标实机上继续验证。
 
 ## 本地开发环境
 
@@ -34,6 +34,18 @@ python -m venv ..\.venv
 # 等价的模块入口：..\.venv\Scripts\python -m desktop_drawer
 ```
 
+Linux 源码运行（Debian/Ubuntu）：
+
+```bash
+python3 -m venv ../.venv
+. ../.venv/bin/activate
+pip install -e ".[dev]"
+QT_QPA_PLATFORM=offscreen pytest tests -q
+python -m desktop_drawer.app
+```
+
+直接运行源码时，Linux 也会使用 `~/.local/share/DeskDrawer/data` 作为用户配置目录（首次启动从仓库 `data/` 补齐缺失的默认文件），不改写仓库里的默认配置。
+
 ## Windows 打包
 
 仓库提供可重复的 PyInstaller `onedir` 打包脚本 [`scripts/build_windows.ps1`](./scripts/build_windows.ps1)（打包工具 PyInstaller 不作为运行期依赖写入 `pyproject.toml`）：
@@ -51,6 +63,34 @@ python -m venv ..\.venv
 
 - **配置复制策略**：脚本从当前仓库 `data/` 复制默认配置，自动排除 `data/plugins/`、`data/modules/launcher/shortcuts/` 以及 `*.bak` / `*.tmp` 等用户运行时数据，并附带 `LICENSE`、`THIRD_PARTY_NOTICES.md` 与 `Plugin/README.md`。
 - **部署说明**：分发或拷贝时需将**整个 `DeskDrawer/` 目录**一并复制（不能只拷贝 `DeskDrawer.exe`）；第三方插件直接放入 `DeskDrawer.exe` 同级 `Plugin/<plugin_id>/` 目录即可。
+
+## Linux（deb）打包与安装
+
+本分支面向 Debian / Ubuntu 系 Linux x64（CI 使用 Ubuntu 24.04）。`.deb` 内已打包 PySide6 运行时。请在 Linux 上构建（Windows 不能交叉打包）：
+
+```bash
+# 构建机依赖（Ubuntu 24.04 验证）
+sudo apt-get install -y python3-venv python3-pip dpkg-dev \
+  libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 \
+  libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+  libxcb-shape0 libxcb-xfixes0 libxcb-xinerama0 libxcb-xkb1 \
+  libxcb-render0 libxcb-shm0 libxcb-sync1 libfontconfig1 libfreetype6 \
+  libdbus-1-3 libglib2.0-0 fonts-noto-cjk xdg-utils
+
+# 构建（默认在仓库外创建 ../build-deb 与 ../dist-deb）
+bash scripts/build_linux_deb.sh
+
+# 安装并启动
+sudo apt install ./../dist-deb/DeskDrawer-Linux-x64.deb
+deskdrawer
+```
+
+- **产物**：`../dist-deb/DeskDrawer-Linux-x64.deb`；安装到 `/opt/deskdrawer/`，注册 `/usr/bin/deskdrawer`、`/usr/share/applications/deskdrawer.desktop` 与 hicolor 图标。
+- **用户数据（XDG）**：配置 `~/.local/share/DeskDrawer/data`、第三方插件 `~/.local/share/DeskDrawer/Plugin/<plugin_id>/`、缓存 `~/.cache/DeskDrawer`、日志 `~/.local/state/DeskDrawer/logs`。首次启动从 `/opt/deskdrawer/data` 补齐缺失的默认配置，不覆盖已有文件。
+- **开机自启**：写入 `~/.config/autostart/deskdrawer.desktop`（XDG autostart）。
+- **启动器**：默认磁贴为文件管理器（`~`）、终端（`x-terminal-emulator`）、问题反馈与项目主页；支持固定 `.desktop`（使用其本地化 Name 与 `Icon=` 主题图标）、文件、文件夹、可执行文件或网址。启动 `.desktop` 按 `Exec=` 的 argv 直接拉起，不经过 shell。
+- **Wayland**：`XDG_SESSION_TYPE=wayland` 且存在 `DISPLAY`（XWayland）时自动使用 `xcb`；纯 Wayland 可设置 `QT_QPA_PLATFORM=wayland` 强制原生，但窗口定位/置底/区域 mask 受合成器限制。
+- **CI**：`.github/workflows/linux-deb.yml` 在 `ubuntu-24.04` 上运行测试、构建 `.deb`、安装并做离屏启动冒烟，并上传 `DeskDrawer-Linux-deb` 制品。
 
 ## 核心特性
 
@@ -81,7 +121,7 @@ python -m venv ..\.venv
 | `news` | 公告与资讯：条目含标签、正文与级别（`info` / `success` / `warning` / `urgent`），可设可见条数上限、自动轮换与增删改排序（上下移动） |
 | `schedule` | 课表/日程：ClassIsland / CSES 课表导入、ClassIsland 配置导出、单双周轮换、实时上下课进度、课间/教师/已结束课程显示开关、最大可见条数与高度自适应；支持 `.ics` 文件导入、URL 订阅与手动日程事件 |
 | `banner` | 文字/标语：多条 Markdown 标语轮换，每条可独立设置换行/横向滚动、字号与颜色预设；展示字体可选系统**全部**已安装字体（默认跟随应用字体） |
-| `launcher` | 启动器：4×2 圆角磁贴网格（列数可配），支持文件、文件夹、`.lnk` / `.url`、网址、命令/协议，单/双击打开可切换；Windows 11 Fluent 图标提取、图标覆盖与失效检测 |
+| `launcher` | 启动器：4×2 圆角磁贴网格（列数可配），支持文件、文件夹、`.desktop` / `.lnk` / `.url`、网址、命令/协议，单/双击打开可切换；Windows 11 Fluent 图标提取与 Linux 图标主题（`.desktop` 的 `Icon=`）解析、图标覆盖与失效检测 |
 | `weather` | 天气：小米天气 / Open-Meteo / MET Norway / wttr.in 多数据源，支持城市搜索、经纬度配置、网络定位、单位切换、刷新间隔、详情与未来三日预报，缓存与失败降级 |
 
 ## 目录结构概览
@@ -97,21 +137,26 @@ desktop-drawer/
 │   ├── handover-notes.md      # 落地与交接风险提醒
 │   └── rinui-notes.md         # RinUI 用法速查与边界约定（活文档）
 ├── scripts/
-│   └── build_windows.ps1      # Windows PyInstaller onedir 打包脚本
+│   ├── build_windows.ps1      # Windows PyInstaller onedir 打包脚本
+│   └── build_linux_deb.sh     # Linux PyInstaller onedir + .deb 打包脚本
+├── packaging/linux/deskdrawer.desktop    # .deb 安装的桌面入口
+├── .github/workflows/linux-deb.yml       # Ubuntu 24.04 测试 / 构建 .deb / 冒烟
 ├── Plugin/                    # 第三方插件安装目录（默认存在，每个插件为独立子包 <plugin_id>/plugin.py）
 ├── data/                      # 统一用户配置目录（随仓库附默认配置，运行时原子更新）
 │   ├── layout.json            # slot_order、尺寸覆写、逐抽屉独立行为与墓碑状态
 │   ├── settings.json          # 全局配置（语言、主题、字体、NTP、窗口层级、目标屏幕、自启、安全模式、更新等）
 │   ├── modules/<mod_id>/config.json     # 官方组件配置（7 个模块各一份；launcher/shortcuts/ 存放运行时快捷方式副本，不入 Git）
 │   └── plugins/<plugin_id>/config.json  # [运行时自动创建] 第三方插件隔离配置
-├── tests/                     # unittest 用例（9 个测试文件、63 项）
+├── tests/                     # unittest 用例（11 个测试文件、78 项）
 │   ├── test_clock_module.py
 │   ├── test_external_editor.py
+│   ├── test_linux_desktop.py
 │   ├── test_official_modules.py
 │   ├── test_optimizations.py
 │   ├── test_platform_and_features.py
 │   ├── test_plugin_installer.py
 │   ├── test_schedule_and_weather.py
+│   ├── test_single_instance.py
 │   ├── test_third_party_plugins.py
 │   └── test_z_order_and_dpi.py
 └── src/desktop_drawer/
@@ -121,7 +166,7 @@ desktop-drawer/
     ├── contracts/             # [已落地] 插件契约（含 i18n 只读接口）与存储路径规则
     ├── persistence/           # [已落地] 原子读写与 Schema 迁移
     ├── host/                  # [已落地] manager（双源扫描与持久化）、plugin_installer（文件夹/.zip 校验安装与卸载）、container（错误边界）、context（事件总线与隔离上下文）、z_order（窗口层级驻留）
-    ├── utils/                 # [已落地] i18n、assets、autostart、ntp_sync、logging_ctl、safe_mode、about_info、external_editor、throttler
+    ├── utils/                 # [已落地] i18n、assets、app_paths、autostart、ntp_sync、logging_ctl、safe_mode、about_info、external_editor、throttler、single_instance
     ├── window/                # [已落地] 无框抽屉外壳、dpi_utils（多屏/DPI 贴边重算）、系统托盘与独立总控设置窗口
     │   └── qml/               # UiTheme / CardShell / DemoCardContent（无模块内容时的兜底）/ DrawerWindow / SettingsWindow / TrayMenuWindow / MicroButton
     │       ├── settings_pages/ # DrawersPage / PluginsPage / DrawerDetailPage / GeneralPage / TimeSyncPage / AboutPage 及各模块包装页
@@ -132,7 +177,7 @@ desktop-drawer/
         ├── news/              # 资讯/公告（model.py）
         ├── schedule/          # 日程/课表（model.py、ics_parser.py）
         ├── banner/            # 文字/标语（model.py）
-        ├── launcher/          # 启动器（model.py、widget.py 的 Win32 图标提取）
+        ├── launcher/          # 启动器（model.py、widget.py；linux_desktop.py 提供 .desktop/图标/启动适配）
         └── weather/           # 天气（model.py 内置多源解析、widget.py 桥接）
 ```
 

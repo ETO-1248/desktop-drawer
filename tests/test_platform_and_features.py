@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 import json
 import logging
+import os
 from pathlib import Path
 import struct
 import tempfile
@@ -128,8 +129,10 @@ class LoggingAndAutostartTest(unittest.TestCase):
     def test_autostart_helper_safe_fallback(self) -> None:
         cmd = build_launch_command()
         self.assertIn("desktop_drawer", cmd)
-        ok, _msg = set_autostart_enabled(False)
-        self.assertTrue(ok)
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(Path(tmp) / "config")}):
+                ok, _msg = set_autostart_enabled(False)
+                self.assertTrue(ok)
 
 
 class UpgradedModulesModelTest(unittest.TestCase):

@@ -122,7 +122,7 @@
   "settings.general.screenPrimary": "Primary display",
   "settings.general.systemSection": "System & Startup",
   "settings.general.autoStart": "Launch at startup",
-  "settings.general.autoStartDesc": "Automatically start DeskDrawer in the background when signing in to Windows",
+  "settings.general.autoStartDesc": "Automatically start DeskDrawer in the background when you sign in",
   "settings.general.safeMode": "Safe mode",
   "settings.general.safeModeDesc": "Suppress all disruptive error dialogs, silently restart on crash, or terminate cleanly if restart fails",
   "settings.general.logsSection": "Logs & Diagnostics",

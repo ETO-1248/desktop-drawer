@@ -31,7 +31,7 @@
 | `docs/handover-notes.md` | 落地风险提醒（UI 桥接、插件防阻塞、配置冲突、事件克制、Z-order 与调度） |
 | `docs/rinui-notes.md` | RinUI 用法速查与边界约定（活文档，允许按核对依据补充） |
 
-**当前已落地能力**（Windows 桌面版；未实现项见文末「当前进度与后续规划」）：
+**当前已落地能力**（Windows 桌面版 + Linux `deb` 分支适配；未实现项见文末「当前进度与后续规划」）：
 
 - `pyproject.toml`：打包与依赖配置，已锁定 `PySide6==6.12.1`、`RinUI==0.5.0` 与开发工具（`pytest==9.2.0`、`pytest-qt==4.5.0`、`ruff==0.17.8`），支持 Python 3.11–3.15。
 - `src/desktop_drawer/contracts/plugin.py`：插件来源、能力、尺寸约束、`PluginManifest`、`HostContext`（`locale`、`tr(key, **kwargs)`、`config_path`、`cache_dir`、`now_iso()`、`log()`、只读事件 `emit_event` / `subscribe_event`）、`DrawerView(qml_path, bridge)`、QML-first 的 `DrawerPlugin`（`create_view`）与可选 `ConfigurablePlugin`（`create_settings_view` / `collect_settings_draft` / `apply_settings`）协议。
@@ -42,13 +42,13 @@
 - `src/desktop_drawer/persistence/atomic_store.py`：`AtomicJsonStore` 防抖、`fsync`、`os.replace` 原子替换、损坏 `.bak` 留存与外部编辑冲突保护。
 - `src/desktop_drawer/persistence/migrations.py`：`SchemaMigrator` 单步链式迁移、默认 `v0 -> v1` 规则（含 `settings.language` 默认值、旧 `main_drawer` 行为配置向各槽位 ID 展开）与旧版散装配置搬运。
 - `src/desktop_drawer/app.py`：应用装配入口——启动前读取 `safe_mode`（或命令行 `--safe-mode`）尽早启用安全模式；创建 `QApplication`、加载内置图标与 HarmonyOS Sans 字体；装配 `HostManager`、`DrawerUiController`、`DrawerWindow`、`SettingsDialog` 与 `TrayIcon`，退出时统一释放；平稳运行 50 秒后重置安全模式重启计数。
-- `src/desktop_drawer/utils/`：`i18n.py`（命名空间隔离、回退链、插值、`auto` 解析）、`assets.py`（内置字体/图标注册与系统字体枚举）、`autostart.py`（Windows Run 键，非 Windows 安全回退）、`ntp_sync.py`（纯 Python SNTP，仅应用内偏移）、`logging_ctl.py`（2 MB × 3 轮转，可关闭/删除）、`safe_mode.py`（Qt 消息过滤、系统错误弹窗抑制、限频静默重启）、`about_info.py`（版本/Commit/运行环境、许可证、第三方声明、GitHub 更新检查）。
+- `src/desktop_drawer/utils/`：`i18n.py`（命名空间隔离、回退链、插值、`auto` 解析）、`assets.py`（内置字体/图标注册与系统字体枚举）、`app_paths.py`（Windows 便携目录 / Linux XDG 用户目录与默认配置引导）、`autostart.py`（Windows Run 键 + Linux XDG autostart 桌面文件）、`ntp_sync.py`（纯 Python SNTP，仅应用内偏移）、`logging_ctl.py`（2 MB × 3 轮转，可关闭/删除）、`safe_mode.py`（Qt 消息过滤、系统错误弹窗抑制、限频静默重启）、`about_info.py`（版本/Commit/运行环境、许可证、第三方声明、GitHub 更新检查）、`external_editor.py`、`throttler.py`、`single_instance.py`。
 - `src/desktop_drawer/locales/`：核心词条 `zh_CN.json`、`zh_TW.json`、`en_US.json`、`ja_JP.json`。
 - `src/desktop_drawer/window/drawer_window.py` + `window/qml/`：**右侧抽屉主窗口与控制器**——QML 自绘整列抽屉、卡片壳、单卡收起为右边缘小标签、悬停微工具栏（`↑`/`↓` 换序 + 齿轮设置）、调高把手（最底部可见卡片改到顶部居中）、滑动收起、整列靠顶/靠底且默认靠底；窗口透明无边框并通过区域 mask 只让可见卡片/标签接收鼠标。控制器接入 `HostManager` 读写 `layout.json`/`settings.json` 与各模块 `config.json`，挂载官方模块并注入 `bridge`，负责草稿/脏状态、主题/语言/字体、NTP 校时、自启、日志与更新检查；`DemoCardContent.qml` 仅在模块未提供内容 QML 时兜底。
 - `src/desktop_drawer/window/settings_dialog.py` + `window/qml/SettingsWindow.qml` + `window/qml/settings_pages/`：基于 RinUI `FluentWindow` 的独立总控窗口（左侧导航 + 右侧页面）。页面：`DrawersPage`（批量展开/收起、筛选、逐抽屉列表）、`DrawerDetailPage`（通用抽屉详情 + 通过 `cardSettingsUrl` 加载模块 `settings.qml`）及 7 个模块薄包装页、`GeneralPage`（语言/主题/字体/停靠/自启/安全模式/日志）、`TimeSyncPage`（时间来源与 NTP）、`AboutPage`（版本/运行环境/GitHub/许可证/第三方声明/更新）；支持保存、丢弃草稿、`Ctrl+S`、未保存提示与 Toast。
 - `src/desktop_drawer/window/tray.py` + `window/qml/TrayMenuWindow.qml`：`QSystemTrayIcon` + RinUI 无边框托盘菜单（打开设置、一键展开、一键收起、重新启动、退出）；左键单击/双击打开总控，右键弹出菜单；RinUI 菜单不可用时回退原生 `QMenu`；Windows 下检测低完整性并提示 UIPI。
 - `src/desktop_drawer/modules/`：7 个官方子包全部落地（`clock`、`dday`、`news`、`schedule`、`banner`、`launcher`、`weather`），均实现 `DrawerPlugin` 与 `ConfigurablePlugin`，各含 `settings.qml` 与四种语言 `locales/`，配置位于 `data/modules/<id>/config.json`。
-- `tests/`：仓库内 unittest 用例（7 个测试文件、55 项，全部通过）。
+- `tests/`：仓库内 unittest 用例（当前 11 个测试文件、78 项；Windows 上全部通过，Linux 由 CI 运行）。
 
 ## 开发者存储约定（用户配置 vs 缓存/日志）
 
@@ -84,7 +84,7 @@
   - **外部文本编辑器兜底与外部修改检测（已落地）**：总控「通用」页提供打开 `data/settings.json` / `data/layout.json` 入口，抽屉详情页提供打开当前官方模块 `data/modules/<id>/config.json` 或第三方插件 `data/plugins/<id>/config.json` 入口（经 `utils/external_editor.py` 校验路径严格位于 `data/` 内，禁止路径穿越，不拼 shell 命令）。在打开/重新激活总控、切换设置页与点击保存前，控制器自动比对 `settings.json`、`layout.json` 与全部已挂载模块/插件 `config.json` 的 SHA-256 指纹：无未保存草稿时提示是否从磁盘重新加载；有未保存草稿时弹出三选一冲突确认（重新加载放弃草稿 / 保留草稿并二次确认覆盖磁盘 / 取消），绝不静默覆盖外部修改或用户草稿。
   - **全局项（已落地）**：界面语言（`auto` / `zh_CN` / `zh_TW` / `ja_JP` / `en_US`）、主题（auto/light/dark）、应用字体、列停靠方向、窗口层级（`background` / `normal` / `top`）、目标显示器、时间来源与 NTP 校时、开机自启、教学安全模式、日志开关与清理、外部编辑器打开配置文件、关于/许可证/第三方声明与 GitHub 更新检查（手动与启动自动检查，不含更新通道切换 UI）。各模块的专属设置在其抽屉详情页内加载。
 - **UI 栈与视图桥接边界（已落地）**：宿主抽屉主窗口采用 Qt Quick (QML) 自绘壳层（`window/qml/DrawerWindow.qml`、`CardShell.qml`）。模块采用 **宿主统一 QML 卡片壳 + 模块内容 QML（经 `Loader` 加载）+ Python `bridge` 对象**，不使用 `QWidget` 内容视图；`DemoCardContent.qml` 仅在模块未提供内容 QML 时兜底。
-- **层级与多屏/DPI 停靠策略（已落地，待真机专项验收）**：`host/z_order.py` 拆出期望模式（`background` / `normal` / `top`）与平台生效/降级模式（`EffectiveZOrderMode`），Windows 下默认 `background` 设置 `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` 并以 `HWND_BOTTOM` 压在普通与全屏窗口之下，失败或非 Windows 平台安全降级为 Qt 标志；`window/dpi_utils.py` 负责多屏枚举、目标屏幕选择与拔屏自动回退主屏、负坐标副屏及任务栏避让贴边计算；`DrawerWindow` 监听系统增删屏幕、主屏变更与 DPI/几何变化并防抖重算贴边与层级。双屏热拔插、动态 DPI 缩放、全屏演示与 `Win+D` 仍列为真机待验收项。
+- **层级与多屏/DPI 停靠策略（已落地，待真机专项验收）**：`host/z_order.py` 拆出期望模式（`background` / `normal` / `top`）与平台生效/降级模式（`EffectiveZOrderMode`），Windows 下默认 `background` 设置 `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` 并以 `HWND_BOTTOM` 压在普通与全屏窗口之下，失败或非 Windows 平台安全降级为 Qt 标志（Linux 使用 `WindowStaysOnBottomHint` / `WindowStaysOnTopHint`，取决于窗口管理器）；`window/dpi_utils.py` 负责多屏枚举、目标屏幕选择与拔屏自动回退主屏、负坐标副屏及任务栏避让贴边计算；`DrawerWindow` 监听系统增删屏幕、主屏变更与 DPI/几何变化并防抖重算贴边与层级。双屏热拔插、动态 DPI 缩放、全屏演示与 `Win+D` 仍列为真机待验收项。
 
 ## 多语言与国际化 (i18n)
 
@@ -129,7 +129,7 @@
 3. **资讯/公告组件 (`modules/news/`)**：条目含 `tag`、`text`、`level`，支持 `max_visible`、`auto_rotate` 与 `rotate_interval_sec`；`model.py` 做校验与归一化，设置页支持条目新增/删除/上下移动与级别选择。
 4. **日程/课表组件 (`modules/schedule/`)**：导入 ClassIsland 与 CSES 课表（JSON / YAML）、导出 ClassIsland 配置，管理课表档案、单双周轮换、科目与时间布局；`widget.py` 计算实时上下课进度与当前课程，支持 `show_breaks`、`show_teacher`、`hide_finished`、`max_visible`（`0` = 按抽屉可用高度自动适配，`>0` 限制条数）、`show_calendar_events`；`ics_parser.py` 与 `model.py` 支持 `.ics` 文件导入、URL 订阅与手动事件，网络拉取在后台线程执行。
 5. **文字/标语组件 (`modules/banner/`)**：多条 Markdown 标语轮换（`slides`），全局与每条可配置 `overflow_mode`（`wrap` / `scroll`）、`font_size`、`color_preset`（theme/accent/amber/green/rose），另有 `rotate_interval_sec` 与 `font_family`；`model.py` 负责配置归一化、范围钳制与安全 URL 过滤（外链仅允许 http/https）；`widget.py` 通过 `QFontDatabase.families()` 枚举**系统全部字体**（不做数量截断），空值表示跟随应用字体。顶层 `banner_overflow_mode` 仅作旧版兼容。
-6. **启动器组件 (`modules/launcher/`)**：4×2 圆角方块磁贴网格（`columns` 可配，`open_trigger` 支持单/双击打开），条目为 `{id, label, target, shortcut_path, icon_override}`，支持文件、文件夹、`.lnk`、`.url`、网址、命令与协议（含 `ms-settings:` 等）；`model.py` 负责 Windows 快捷方式解析与目标有效性校验，`widget.py` 通过 `IShellItemImageFactory` 等 Win32 API 提取 Windows 11 Fluent 图标并支持图标覆盖；目标失效时保留条目并提示。
+6. **启动器组件 (`modules/launcher/`)**：4×2 圆角方块磁贴网格（`columns` 可配，`open_trigger` 支持单/双击打开），条目为 `{id, label, target, shortcut_path, icon_override}`，支持文件、文件夹、`.desktop`、`.lnk`、`.url`、网址、命令与协议（Windows 含 `ms-settings:` 等）；`model.py` 负责快捷方式解析与目标有效性校验，`widget.py` 通过 `IShellItemImageFactory` 等 Win32 API 提取 Windows 11 Fluent 图标并支持图标覆盖；Linux 下由 `linux_desktop.py` 解析 `.desktop` 的 `Name/Name[locale]/Exec/Icon/TryExec/Path/Terminal`，按 `Icon=` 在 XDG/hicolor 图标主题中查找，通过 `Exec` argv 或 `xdg-open` 启动；目标失效时保留条目并提示。
 7. **天气组件 (`modules/weather/`)**：内置四个数据源适配器——`xiaomi`（城市，小米天气）、`open_meteo`（经纬度）、`met_norway`（经纬度）、`wttr`（城市）；`model.py` 负责请求构造、响应解析、WMO 天气码映射与单位换算，`widget.py` 在后台线程拉取并缓存到模块缓存目录（`.cache/` 下），支持城市搜索、IP 定位、`auto_locate`、刷新间隔、`unit`、`show_details` 与 `show_forecast`（未来三日预报）；失败时保留缓存并提示。**天气源为内置适配器，仓库中不再有 `sources.json`**；早期“配置驱动源库、增删/试跑/导入导出”的设想列为后续可选项。
 
 ## 目录结构
@@ -160,15 +160,20 @@ desktop-drawer/
 │   ├── handover-notes.md          # 落地与交接风险提醒
 │   └── rinui-notes.md             # RinUI 用法速查与边界约定（活文档）
 ├── scripts/
-│   └── build_windows.ps1          # Windows PyInstaller onedir 打包脚本
-├── tests/                         # 仓库内 unittest 用例（9 个文件、63 项）
+│   ├── build_windows.ps1          # Windows PyInstaller onedir 打包脚本
+│   └── build_linux_deb.sh         # Linux PyInstaller onedir + .deb 打包脚本（构建机须为 Linux）
+├── packaging/linux/deskdrawer.desktop  # .deb 安装的 freedesktop 桌面入口
+├── .github/workflows/linux-deb.yml     # Ubuntu 24.04：测试、构建 .deb、离屏冒烟、上传制品
+├── tests/                         # 仓库内 unittest 用例（11 个文件、78 项）
 │   ├── test_clock_module.py
 │   ├── test_external_editor.py
+│   ├── test_linux_desktop.py
 │   ├── test_official_modules.py
 │   ├── test_optimizations.py
 │   ├── test_platform_and_features.py
 │   ├── test_plugin_installer.py
 │   ├── test_schedule_and_weather.py
+│   ├── test_single_instance.py
 │   ├── test_third_party_plugins.py
 │   └── test_z_order_and_dpi.py
 └── src/
@@ -194,8 +199,9 @@ desktop-drawer/
         │   └── migrations.py      # 配置 schema 链式迁移（含旧 main_drawer -> 逐抽屉 ID）
         ├── utils/
         │   ├── about_info.py      # 版本 / Commit / 运行环境、许可证、第三方声明、更新检查
+        │   ├── app_paths.py       # Windows 便携目录 / Linux XDG 用户目录与默认配置引导
         │   ├── assets.py          # 内置字体与图标注册、系统字体枚举（带缓存）
-        │   ├── autostart.py       # Windows Run 键自启（非 Windows 安全回退）
+        │   ├── autostart.py       # Windows Run 键 / Linux XDG autostart 自启
         │   ├── external_editor.py # data/ 路径安全校验、外部编辑器打开与 SHA-256 外部修改检测
         │   ├── i18n.py            # 多语言加载、命名空间隔离、回退链与语言解析
         │   ├── logging_ctl.py     # 日志启停、轮转、清理与 RinUI 0.5 噪声过滤
@@ -232,11 +238,20 @@ desktop-drawer/
             ├── news/              # __init__.py plugin.py model.py widget.py widget.qml settings.qml
             ├── schedule/          # __init__.py plugin.py model.py ics_parser.py widget.py widget.qml settings.qml
             ├── banner/            # __init__.py plugin.py model.py widget.py widget.qml settings.qml
-            ├── launcher/          # __init__.py plugin.py model.py widget.py widget.qml settings.qml
+            ├── launcher/          # __init__.py plugin.py model.py linux_desktop.py widget.py widget.qml settings.qml
             └── weather/           # __init__.py plugin.py model.py widget.py widget.qml settings.qml
 ```
 
 > 运行时生成的 `.cache/`（模块缓存、安全模式状态等）与 `logs/`（轮转日志）不入 Git。`Plugin/` 默认随仓库存在；第三方配置目录 `data/plugins/<plugin_id>/` 在首次保存插件配置时由宿主自动创建。
+
+## Linux（`deb` 分支）适配
+
+- **目录与用户数据**：`utils/app_paths.py` 在 Linux 使用 XDG 目录：数据 `$XDG_DATA_HOME/DeskDrawer/data`、插件 `$XDG_DATA_HOME/DeskDrawer/Plugin`、缓存 `$XDG_CACHE_HOME/DeskDrawer`、日志 `$XDG_STATE_HOME/DeskDrawer/logs`；首次启动从安装目录 `data/` 补齐缺失的默认配置（不覆盖用户已有文件）。Windows 保持 exe/仓库旁的便携目录。`app.py` 显式把 `third_party_plugin_dir=paths.plugin_root` 传给 `HostManager`，并在 Linux 自动创建该目录。
+- **启动器**：`modules/launcher/linux_desktop.py` 解析 `[Desktop Entry]` 的 `Name` / `Name[locale]`、`Exec`（支持引号、环境变量前缀、字段码移除）、`Icon`、`TryExec`、`Path`、`Terminal`，并支持固定 `.desktop` 时复制到 shortcuts 目录与采用本地化名称；`launch_target` 通过 `Exec` 的 argv 直接拉起（不经过 shell），可执行文件直接启动，文件/文件夹/URL 走 `QDesktopServices`（`xdg-open`）。`validate_target` 在 Linux 校验 `.desktop` 与 `TryExec`，`ms-settings:` 为非 Windows 无效。图标取自 `Icon=`，经 Qt 图标主题与 XDG/hicolor/pixmaps 搜索后按 64px 缓存。Linux 默认磁贴：文件管理器（`~`）、终端（`x-terminal-emulator`）、问题反馈、项目主页。
+- **开机自启**：`utils/autostart.py` 在 Linux 写 `$XDG_CONFIG_HOME/autostart/deskdrawer.desktop`（默认 `~/.config/autostart`），`Exec` 按 Desktop Entry 引号规则生成；查询与停用同步读写该文件。Windows 注册表 Run 键逻辑保持不变。
+- **窗口层级/显示**：`host/z_order.py` 在 Linux 上以 Qt `WindowStaysOnBottomHint` / `WindowStaysOnTopHint` 回退（`EffectiveZOrderMode.FALLBACK_QT`），实际效果依窗口管理器；`window/dpi_utils.py` 使用 Qt 多屏接口；`app.py` 在 Wayland 会话且存在 XWayland（`DISPLAY`）时默认设置 `QT_QPA_PLATFORM=xcb`，纯 Wayland 可显式使用原生平台但贴边/置底/窗口 mask 会受限。单实例（`fcntl` + `QLocalServer`）、安全模式与托盘使用跨平台实现，Windows 专属分支均以 `sys.platform` 守卫。
+- **打包**：`scripts/build_linux_deb.sh` 在 Linux 上创建构建 venv、调用 PyInstaller 生成 onedir，并组装 `/opt/deskdrawer`、`/usr/bin/deskdrawer`、`/usr/share/applications/deskdrawer.desktop`、hicolor 图标、`DEBIAN/control` 与维护脚本，输出 `DeskDrawer-Linux-x64.deb`（可构建于 Linux 的 x64 或 arm64 机器）。`.github/workflows/linux-deb.yml` 在 Ubuntu 24.04 上运行测试、构建 `.deb`、安装并做离屏启动冒烟。
+- **仍需实机验证**：不同桌面环境（GNOME 需 AppIndicator 扩展才能显示托盘、KDE/XFCE 等）、X11/Wayland 下的置底/点击穿透/多屏 DPI 与输入法行为；`DEBIAN/control` 的依赖列表按 Debian/Ubuntu 常见包名编写，其他发行版需重新打包。macOS 尚未适配。
 
 ## 当前进度与后续规划
 
@@ -248,17 +263,18 @@ desktop-drawer/
 - **窗口层级与多屏/DPI 自适应已落地**：`host/z_order.py` 实现 Windows 背景层驻留（`background` / `normal` / `top` 期望模式与平台降级报告）；`window/dpi_utils.py` 实现多屏枚举、目标显示器选择、拔屏自动回退主屏与 DPI/分辨率/任务栏变化自动防抖重算贴边，均已接入总控「通用」页并持久化至 `settings.json`。
 - **外部编辑器兜底与 Windows 打包脚本已落地**：`utils/external_editor.py` 提供 `data/` 路径安全校验、外部编辑器打开与 SHA-256 外部修改检测；总控支持无草稿重载与有草稿二次确认覆盖；新增 `scripts/build_windows.ps1` 实现可重复的 PyInstaller `onedir` 构建。
 - **性能与内存专项优化已落地**：无子进程 `.git/HEAD` 读取、`CardShell.qml` 隐藏卡片卸载与异步 `Loader`、`SettingsWindow.qml` 原地行刷新与内存回收、`utils/throttler.py`（`Throttler` + `WakeGuard`）、RinUI 0.5 控制台噪声过滤。
-- 自动化验证：9 个测试文件、63 项单元测试全部通过；`ruff check src tests` 0 错误。
+- 自动化验证：11 个测试文件、78 项单元测试在 Windows 上全部通过；`ruff check src tests` 0 错误；Linux 侧由 `.github/workflows/linux-deb.yml` 在 Ubuntu 24.04 上运行测试、构建并做安装冒烟。
 
 **待办（尚未实现）**
 
 1. **全模块统一调度重构**：将各模块自持的 `QTimer` 进一步收敛至统一的时钟/调度器，减少息屏唤醒后扎堆刷新。
 2. **第三方插件热重载与安全增强**：插件代码热重载、插件签名校验与权限沙箱。
-3. **跨平台适配**：Linux / macOS 尚未适配，需要为启动器、自启与窗口层级提供平台后端。
+3. **跨平台适配**：macOS 尚未适配；Linux 已由 `deb` 分支提供 x64 适配（XDG、`.desktop` 启动器、XDG autostart、Qt 层级回退），仍需在更多桌面环境/发行版上实机验收。
 4. **真机验收**：双屏热拔插、动态 DPI 缩放、全屏演示、`Win+D`、触屏防误触、单卡自动收起与标签拉出、断网/限流降级、语言热切换与回退、外部编辑冲突保护。
 
 ## 变更记录
 
+- **v5.3 (2027-01-02，`deb` 分支)**：新增 Linux（Debian/Ubuntu x64）适配——`utils/app_paths.py` 实现 XDG 用户数据/缓存/日志/插件目录与默认配置引导；`modules/launcher/linux_desktop.py` 实现 `.desktop` 解析（Name/Exec/Icon/TryExec/Path/Terminal）、freedesktop 图标主题查找与无 shell 启动；启动器默认磁贴改为 Linux 入口；`utils/autostart.py` 支持 XDG autostart；Wayland+XWayland 下优先 `xcb`；新增 `scripts/build_linux_deb.sh`、`packaging/linux/deskdrawer.desktop`、`.github/workflows/linux-deb.yml` 与 `tests/test_linux_desktop.py`；同步文档与语言词条。
 - **v5.2 (2027-01-01)**：修复 Windows 临时目录日志句柄占用（新增 `utils/logging_ctl.py::close_logging()` 并在 `DrawerUiController.dispose()` 与 `app.aboutToQuit` 调用）与 `ruff` E731；统一版本号来源（`pyproject.toml` `0.1.0b1` → `__init__.__version__` → `about_info.APP_VERSION` 展示 `0.1.0-beta.1`）；移除未使用的 `StorageRoots.weather_sources_path()` 与 `updateChannel`/`setUpdateChannel` 死代码；`.gitignore` 增加 `data/modules/launcher/shortcuts/`；实现外部编辑器打开与外部修改检测/冲突确认弹窗；新增 `scripts/build_windows.ps1` 打包脚本；同步 `README.md` 与 `ARCHITECTURE.md`。
 - **v5.1 (2027-01-01)**：补齐第三方插件真正可用链路——合法第三方插件自动注册为抽屉卡片并恢复/持久化 `layout.json` 状态、扫描/挂载墓碑安全合并落盘并在修复后自动清除、新增 `docs/examples/hello_counter/` 示例插件与 `docs/plugins.md` 开发指南；总控页切页异步加载与内存回收优化；版本号升级为 `v0.1.0-beta.1`。
 - **v5 (2027-01-01)**：文档与实现同步——更新已落地能力与当前状态（7 个官方子包、四语言 i18n、RinUI 托盘菜单、总控分页结构、安全模式、NTP、开机自启、日志、关于/更新检查、42 项测试）；修正存储约定（移除不存在的天气 `sources.json`，补充 `settings.json` 生效字段）；明确背景层 Z-order、多屏/DPI、共享调度与外部编辑器兜底仍为规划项；明确当前卡片交互为悬停 `↑`/`↓` 换序与齿轮设置（v4 中的拖拽换序、`i` 详情与常显编辑把手未在现版本实现）；重写目录树与官方模块清单（天气四内置数据源、日程 ClassIsland/CSES 与 `.ics` 导入/URL 订阅、标语全量系统字体等）；同步更新 `README.md`。

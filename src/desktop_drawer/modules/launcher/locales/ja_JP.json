@@ -7,6 +7,9 @@
   "launcher.default.6": "ペイント",
   "launcher.default.7": "ホームフォルダ",
   "launcher.default.8": "プロジェクト",
+  "launcher.default.linux.files": "ファイルマネージャー",
+  "launcher.default.linux.terminal": "ターミナル",
+  "launcher.default.linux.issues": "フィードバック",
   "launcher.brokenBadge": "無効",
   "launcher.empty": "デスクトップからアイコンをドラッグしてピン留め",
   "launcher.dropToPin": "ドロップしてランチャーに固定",
@@ -36,7 +39,7 @@
   "launcher.settings.listTitle": "ショートカット一覧",
   "launcher.settings.add": "項目を追加",
   "launcher.settings.labelPlaceholder": "表示名",
-  "launcher.settings.targetPlaceholder": "ファイルパス / .lnk / フォルダ / https:// URL",
+"launcher.settings.targetPlaceholder": "ファイルパス / .desktop ショートカット / フォルダ / https:// URL / コマンド",
   "launcher.settings.valid": "有効",
   "launcher.settings.invalid": "無効",
   "launcher.settings.newLabel": "新しいショートカット"

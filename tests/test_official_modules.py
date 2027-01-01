@@ -170,7 +170,8 @@ class NewsAndLauncherModelTest(unittest.TestCase):
         self.assertEqual(classify_target("explorer.exe"), "command")
 
         self.assertEqual(validate_target("https://github.com"), (True, "uri"))
-        self.assertEqual(validate_target("ms-settings:"), (True, "uri"))
+        self.assertEqual(validate_target("ms-settings:", platform_name="win32"), (True, "uri"))
+        self.assertEqual(validate_target("ms-settings:", platform_name="linux"), (False, "uri"))
         self.assertEqual(validate_target("javascript:alert(1)"), (False, "uri"))
         self.assertEqual(validate_target("explorer.exe", platform_name="win32"), (True, "command"))
         self.assertEqual(validate_target("/definitely/missing/file.lnk"), (False, "path"))

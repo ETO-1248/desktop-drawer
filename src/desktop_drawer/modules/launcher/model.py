@@ -11,8 +11,14 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 import uuid
 
+from .linux_desktop import (
+    is_desktop_file,
+    launch_desktop_entry,
+    parse_desktop_entry,
+)
+
 VALID_OPEN_TRIGGERS: tuple[str, ...] = ("single", "double")
-_ALLOWED_URI_SCHEMES: frozenset[str] = frozenset({"http", "https", "ms-settings", "mailto"})
+_ALLOWED_URI_SCHEMES: frozenset[str] = frozenset({"http", "https", "file", "mailto"})
 _WINDOWS_BUILTIN_COMMANDS: frozenset[str] = frozenset(
     {
         "explorer",
@@ -32,6 +38,13 @@ _WINDOWS_BUILTIN_COMMANDS: frozenset[str] = frozenset(
 
 
 def default_launcher_config(default_items: list[dict[str, str]] | None = None) -> dict[str, Any]:
+    if default_items is None and sys.platform.startswith("linux"):
+        default_items = [
+            {"id": "tile-1", "label": "文件管理器", "target": "~", "shortcut_path": "", "icon_override": ""},
+            {"id": "tile-2", "label": "终端", "target": "x-terminal-emulator", "shortcut_path": "", "icon_override": ""},
+            {"id": "tile-3", "label": "问题反馈", "target": "https://github.com/ETO-1248/desktop-drawer/issues", "shortcut_path": "", "icon_override": ""},
+            {"id": "tile-4", "label": "项目主页", "target": "https://github.com/ETO-1248/desktop-drawer", "shortcut_path": "", "icon_override": ""},
+        ]
     seed = default_items or [
         {"id": "tile-1", "label": "资源管理器", "target": "explorer.exe", "shortcut_path": "", "icon_override": ""},
         {"id": "tile-2", "label": "系统设置", "target": "ms-settings:", "shortcut_path": "", "icon_override": ""},
@@ -48,6 +61,51 @@ def default_launcher_config(default_items: list[dict[str, str]] | None = None) -
         "open_trigger": "single",
         "items": [dict(item) for item in seed],
     }
+
+
+def localized_default_items(tr) -> list[dict[str, str]]:
+    """返回当前平台的开箱默认磁贴（Windows 保留原有系统入口，Linux 使用 freedesktop 入口）。"""
+    if sys.platform.startswith("linux"):
+        return [
+            {
+                "id": "tile-1",
+                "label": tr("launcher.default.linux.files"),
+                "target": "~",
+                "shortcut_path": "",
+                "icon_override": "",
+            },
+            {
+                "id": "tile-2",
+                "label": tr("launcher.default.linux.terminal"),
+                "target": "x-terminal-emulator",
+                "shortcut_path": "",
+                "icon_override": "",
+            },
+            {
+                "id": "tile-3",
+                "label": tr("launcher.default.linux.issues"),
+                "target": "https://github.com/ETO-1248/desktop-drawer/issues",
+                "shortcut_path": "",
+                "icon_override": "",
+            },
+            {
+                "id": "tile-4",
+                "label": tr("launcher.default.8"),
+                "target": "https://github.com/ETO-1248/desktop-drawer",
+                "shortcut_path": "",
+                "icon_override": "",
+            },
+        ]
+    return [
+        {"id": "tile-1", "label": tr("launcher.default.1"), "target": "explorer.exe", "shortcut_path": "", "icon_override": ""},
+        {"id": "tile-2", "label": tr("launcher.default.2"), "target": "ms-settings:", "shortcut_path": "", "icon_override": ""},
+        {"id": "tile-3", "label": tr("launcher.default.3"), "target": "taskmgr.exe", "shortcut_path": "", "icon_override": ""},
+        {"id": "tile-4", "label": tr("launcher.default.4"), "target": "calc.exe", "shortcut_path": "", "icon_override": ""},
+        {"id": "tile-5", "label": tr("launcher.default.5"), "target": "notepad.exe", "shortcut_path": "", "icon_override": ""},
+        {"id": "tile-6", "label": tr("launcher.default.6"), "target": "mspaint.exe", "shortcut_path": "", "icon_override": ""},
+        {"id": "tile-7", "label": tr("launcher.default.7"), "target": "~", "shortcut_path": "", "icon_override": ""},
+        {"id": "tile-8", "label": tr("launcher.default.8"), "target": "https://github.com/ETO-1248/desktop-drawer", "shortcut_path": "", "icon_override": ""},
+    ]
 
 
 def url_or_path_to_local(raw: str) -> str:
@@ -74,7 +132,7 @@ def derive_label_for_path(path_str: str) -> str:
         return "快捷方式"
     p = Path(clean)
     suffix = p.suffix.lower()
-    if suffix in {".lnk", ".url", ".exe", ".bat", ".cmd", ".appref-ms"}:
+    if suffix in {".lnk", ".url", ".desktop", ".exe", ".bat", ".cmd", ".appref-ms"}:
         return p.stem or p.name or "快捷方式"
     return p.name or p.stem or "快捷方式"
 
@@ -305,7 +363,15 @@ def pin_dropped_path(
     try:
         shortcuts_dir.mkdir(parents=True, exist_ok=True)
         suffix = src.suffix.lower()
-        if suffix in {".lnk", ".url"} and src.is_file():
+        if suffix == ".desktop" and sys.platform.startswith("linux") and src.is_file():
+            dest = shortcuts_dir / f"{safe_stem}_{item_id}.desktop"
+            shutil.copy2(src, dest)
+            entry = parse_desktop_entry(dest)
+            if entry is not None and entry.name:
+                label = entry.name
+            shortcut_path = str(dest)
+            effective_target = str(dest)
+        elif suffix in {".lnk", ".url"} and src.is_file():
             dest = shortcuts_dir / f"{safe_stem}_{item_id}{suffix}"
             shutil.copy2(src, dest)
             shortcut_path = str(dest)
@@ -364,13 +430,14 @@ def classify_target(target: str) -> str:
 def validate_target(target: str, *, platform_name: str | None = None) -> tuple[bool, str]:
     """校验启动目标是否有效（不执行目标，仅检查格式/路径/可执行性）。"""
     text = str(target or "").strip()
+    plat = platform_name or sys.platform
     kind = classify_target(text)
     if kind == "empty":
         return False, "empty"
 
     if kind == "uri":
         if text.startswith("ms-settings:"):
-            return True, "uri"
+            return plat.startswith("win"), "uri"
         parsed = urlparse(text)
         scheme = parsed.scheme.lower()
         if scheme not in _ALLOWED_URI_SCHEMES:
@@ -381,9 +448,18 @@ def validate_target(target: str, *, platform_name: str | None = None) -> tuple[b
 
     if kind == "path":
         expanded = os.path.expandvars(os.path.expanduser(text))
-        return Path(expanded).exists(), "path"
+        if not Path(expanded).exists():
+            return False, "path"
+        if plat.startswith("linux") and is_desktop_file(expanded):
+            entry = parse_desktop_entry(expanded)
+            if entry is None or not entry.exec_argv:
+                return False, "path"
+            if entry.try_exec:
+                candidate = Path(entry.try_exec).expanduser()
+                if shutil.which(entry.try_exec) is None and not candidate.is_file():
+                    return False, "path"
+        return True, "path"
 
-    plat = platform_name or sys.platform
     if shutil.which(text) is not None:
         return True, "command"
     if plat.startswith("win") and text.lower() in _WINDOWS_BUILTIN_COMMANDS:
@@ -462,6 +538,23 @@ def launch_target(target: str) -> tuple[bool, str]:
             if sys.platform.startswith("win") and hasattr(os, "startfile"):
                 os.startfile(expanded)  # type: ignore[attr-defined]
                 return True, "ok"
+            if sys.platform.startswith("linux"):
+                path_obj = Path(expanded)
+                if is_desktop_file(expanded):
+                    return launch_desktop_entry(expanded)
+                if path_obj.is_file() and os.access(expanded, os.X_OK):
+                    try:
+                        subprocess.Popen(
+                            [expanded],
+                            cwd=str(path_obj.parent),
+                            shell=False,
+                            close_fds=True,
+                            stdin=subprocess.DEVNULL,
+                            start_new_session=True,
+                        )
+                        return True, "ok"
+                    except OSError as exc:
+                        return False, str(exc)
             from PySide6.QtCore import QUrl
             from PySide6.QtGui import QDesktopServices
 

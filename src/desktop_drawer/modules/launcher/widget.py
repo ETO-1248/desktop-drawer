@@ -21,10 +21,16 @@ from PySide6.QtWidgets import QFileDialog, QFileIconProvider
 
 from desktop_drawer.contracts.plugin import HostContext
 
+from .linux_desktop import (
+    find_desktop_file_for_executable,
+    find_icon_path,
+    parse_desktop_entry,
+)
 from .model import (
     VALID_OPEN_TRIGGERS,
     cleanup_managed_shortcut,
     launch_target,
+    localized_default_items,
     normalize_launcher_config,
     parse_url_shortcut_icon,
     pin_dropped_path,
@@ -36,6 +42,37 @@ from .model import (
 
 _IMAGE_ICON_EXTS = frozenset({".ico", ".png", ".jpg", ".jpeg", ".bmp", ".webp"})
 _RESOURCE_ICON_EXTS = frozenset({".exe", ".dll", ".ico", ".icl", ".cpl", ".scr"})
+
+
+def _linux_desktop_pixmap(desktop_path: Path) -> QPixmap:
+    """从 Linux .desktop 的 Icon= 字段取图标（主题名或绝对路径）。"""
+    entry = parse_desktop_entry(desktop_path)
+    if entry is None or not entry.icon:
+        return QPixmap()
+    icon = QIcon.fromTheme(entry.icon)
+    if icon.isNull():
+        icon_file = find_icon_path(entry.icon)
+        if icon_file is not None:
+            icon = QIcon(str(icon_file))
+    if icon.isNull():
+        return QPixmap()
+    return icon.pixmap(64, 64)
+
+
+def _linux_icon_pixmap(src_path: str) -> QPixmap:
+    """Linux 下为 .desktop / 可执行文件解析图标，其余文件返回空让 Qt 图标提供器处理。"""
+    path = Path(src_path)
+    if not path.is_file():
+        return QPixmap()
+    if path.suffix.lower() == ".desktop":
+        return _linux_desktop_pixmap(path)
+    try:
+        desktop = find_desktop_file_for_executable(str(path))
+    except Exception:
+        desktop = None
+    if desktop is not None:
+        return _linux_desktop_pixmap(desktop)
+    return QPixmap()
 
 
 def _hbitmap_to_qpixmap(hbitmap: int) -> QPixmap:
@@ -445,16 +482,7 @@ class LauncherBridge(QObject):
         return self._ctx.config_path.parent / "shortcuts"
 
     def _localized_defaults(self) -> list[dict[str, str]]:
-        return [
-            {"id": "tile-1", "label": self._ctx.tr("launcher.default.1"), "target": "explorer.exe", "shortcut_path": "", "icon_override": ""},
-            {"id": "tile-2", "label": self._ctx.tr("launcher.default.2"), "target": "ms-settings:", "shortcut_path": "", "icon_override": ""},
-            {"id": "tile-3", "label": self._ctx.tr("launcher.default.3"), "target": "taskmgr.exe", "shortcut_path": "", "icon_override": ""},
-            {"id": "tile-4", "label": self._ctx.tr("launcher.default.4"), "target": "calc.exe", "shortcut_path": "", "icon_override": ""},
-            {"id": "tile-5", "label": self._ctx.tr("launcher.default.5"), "target": "notepad.exe", "shortcut_path": "", "icon_override": ""},
-            {"id": "tile-6", "label": self._ctx.tr("launcher.default.6"), "target": "mspaint.exe", "shortcut_path": "", "icon_override": ""},
-            {"id": "tile-7", "label": self._ctx.tr("launcher.default.7"), "target": "~", "shortcut_path": "", "icon_override": ""},
-            {"id": "tile-8", "label": self._ctx.tr("launcher.default.8"), "target": "https://github.com/ETO-1248/desktop-drawer", "shortcut_path": "", "icon_override": ""},
-        ]
+        return localized_default_items(self._ctx.tr)
 
     def _collect_strings(self) -> dict[str, str]:
         exporter = getattr(self._ctx, "export_strings", None)
@@ -468,6 +496,11 @@ class LauncherBridge(QObject):
         """提取不带快捷方式小箭头的干净图标：优先解析 .lnk/.url 真实目标与图标资源，避免 SHGFI_LINKOVERLAY。"""
         p = Path(src_path)
         suffix = p.suffix.lower()
+
+        if sys.platform.startswith("linux"):
+            pix = _linux_icon_pixmap(src_path)
+            if not pix.isNull():
+                return pix
 
         if sys.platform == "win32":
             stub_aumid = resolve_modern_win_app_aumid({"target": src_path})
@@ -736,11 +769,18 @@ class LauncherBridge(QObject):
     @Slot(result=bool)
     def addFileFromDialog(self) -> bool:
         """弹出系统文件选择器添加应用、快捷方式或文件到启动器。"""
+        if sys.platform.startswith("linux"):
+            name_filter = (
+                "All Files (*);;Desktop Entries (*.desktop);;"
+                "AppImages (*.AppImage);;Images (*.png *.svg)"
+            )
+        else:
+            name_filter = "All Files (*.*);;Shortcuts (*.lnk *.url);;Applications (*.exe)"
         path, _flt = QFileDialog.getOpenFileName(
             None,
             self._ctx.tr("launcher.settings.pickFileTitle"),
             "",
-            "All Files (*.*);;Shortcuts (*.lnk *.url);;Applications (*.exe)",
+            name_filter,
         )
         if not path:
             return False
