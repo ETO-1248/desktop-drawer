@@ -16,6 +16,8 @@ from desktop_drawer.modules.dday.model import normalize_dday_config
 from desktop_drawer.modules.launcher.model import (
     cleanup_managed_shortcut,
     normalize_launcher_config,
+    parse_icon_location,
+    parse_url_shortcut_icon,
     pin_dropped_path,
     url_or_path_to_local,
 )
@@ -184,6 +186,40 @@ class UpgradedModulesModelTest(unittest.TestCase):
             self.assertTrue(Path(pinned["shortcut_path"]).is_file())
             cleanup_managed_shortcut(pinned, sc_dir)
             self.assertFalse(Path(pinned["shortcut_path"]).exists())
+
+    def test_launcher_exe_auto_creates_lnk_and_parses_icon_location(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            fake_exe = base / "MyApp.exe"
+            fake_exe.write_bytes(b"MZ-fake")
+            fake_ico = base / "app.ico"
+            fake_ico.write_bytes(b"ico")
+            sc_dir = base / "shortcuts"
+
+            def _fake_create_lnk(target: str, lnk_path: Path) -> bool:
+                lnk_path.write_text(f"TARGET={target}", encoding="utf-8")
+                return True
+
+            with patch("desktop_drawer.modules.launcher.model._create_windows_lnk", side_effect=_fake_create_lnk):
+                pinned = pin_dropped_path(fake_exe.as_uri(), sc_dir)
+            self.assertIsNotNone(pinned)
+            assert pinned is not None
+            self.assertEqual(pinned["label"], "MyApp")
+            self.assertTrue(pinned["shortcut_path"].endswith(".lnk"))
+            self.assertEqual(pinned["target"], pinned["shortcut_path"])
+            self.assertTrue(Path(pinned["shortcut_path"]).is_file())
+            self.assertIn("MyApp_", Path(pinned["shortcut_path"]).name)
+
+            # IconLocation & .url 图标位置解析
+            icon_file, icon_idx = parse_icon_location(f'"{fake_exe}", 2')
+            self.assertEqual(icon_file, str(fake_exe))
+            self.assertEqual(icon_idx, 2)
+
+            url_file = base / "Site.url"
+            url_file.write_text(f"[InternetShortcut]\nURL=https://example.com\nIconFile={fake_ico}\nIconIndex=0\n", encoding="utf-8")
+            u_icon, u_idx = parse_url_shortcut_icon(str(url_file))
+            self.assertEqual(u_icon, str(fake_ico))
+            self.assertEqual(u_idx, 0)
 
 
 class FourLocaleParityTest(unittest.TestCase):

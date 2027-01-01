@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+import sys
 from typing import Any
 import uuid
 
 from PySide6.QtCore import Property, QFileInfo, QObject, QUrl, Signal, Slot
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QFileDialog, QFileIconProvider
 
 from desktop_drawer.contracts.plugin import HostContext
@@ -25,10 +26,222 @@ from .model import (
     cleanup_managed_shortcut,
     launch_target,
     normalize_launcher_config,
+    parse_url_shortcut_icon,
     pin_dropped_path,
     resolve_icon_source_path,
+    resolve_windows_shortcut,
     validate_target,
 )
+
+_IMAGE_ICON_EXTS = frozenset({".ico", ".png", ".jpg", ".jpeg", ".bmp", ".webp"})
+_RESOURCE_ICON_EXTS = frozenset({".exe", ".dll", ".ico", ".icl", ".cpl", ".scr"})
+
+
+def _hicon_to_qpixmap(hicon: int) -> QPixmap:
+    """将 Win32 HICON 转为带完整透明通道的 QPixmap（64 位句柄安全）。"""
+    if not hicon or sys.platform != "win32":
+        return QPixmap()
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        gdi32 = ctypes.windll.gdi32
+
+        class ICONINFO(ctypes.Structure):
+            _fields_ = [
+                ("fIcon", wintypes.BOOL),
+                ("xHotspot", wintypes.DWORD),
+                ("yHotspot", wintypes.DWORD),
+                ("hbmMask", wintypes.HBITMAP),
+                ("hbmColor", wintypes.HBITMAP),
+            ]
+
+        class BITMAP(ctypes.Structure):
+            _fields_ = [
+                ("bmType", wintypes.LONG),
+                ("bmWidth", wintypes.LONG),
+                ("bmHeight", wintypes.LONG),
+                ("bmWidthBytes", wintypes.LONG),
+                ("bmPlanes", wintypes.WORD),
+                ("bmBitsPixel", wintypes.WORD),
+                ("bmBits", ctypes.c_void_p),
+            ]
+
+        class BITMAPINFOHEADER(ctypes.Structure):
+            _fields_ = [
+                ("biSize", wintypes.DWORD),
+                ("biWidth", wintypes.LONG),
+                ("biHeight", wintypes.LONG),
+                ("biPlanes", wintypes.WORD),
+                ("biBitCount", wintypes.WORD),
+                ("biCompression", wintypes.DWORD),
+                ("biSizeImage", wintypes.DWORD),
+                ("biXPelsPerMeter", wintypes.LONG),
+                ("biYPelsPerMeter", wintypes.LONG),
+                ("biClrUsed", wintypes.DWORD),
+                ("biClrImportant", wintypes.DWORD),
+            ]
+
+        user32.GetIconInfo.argtypes = [wintypes.HICON, ctypes.POINTER(ICONINFO)]
+        user32.GetIconInfo.restype = wintypes.BOOL
+        user32.GetDC.argtypes = [wintypes.HWND]
+        user32.GetDC.restype = wintypes.HDC
+        user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+        user32.ReleaseDC.restype = ctypes.c_int
+        gdi32.GetObjectW.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p]
+        gdi32.GetObjectW.restype = ctypes.c_int
+        gdi32.GetDIBits.argtypes = [
+            wintypes.HDC,
+            wintypes.HBITMAP,
+            wintypes.UINT,
+            wintypes.UINT,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.UINT,
+        ]
+        gdi32.GetDIBits.restype = ctypes.c_int
+        gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+        gdi32.DeleteObject.restype = wintypes.BOOL
+
+        info = ICONINFO()
+        if not user32.GetIconInfo(wintypes.HICON(hicon), ctypes.byref(info)):
+            return QPixmap()
+        try:
+            bmp = BITMAP()
+            hbm = info.hbmColor or info.hbmMask
+            if not hbm or not gdi32.GetObjectW(hbm, ctypes.sizeof(BITMAP), ctypes.byref(bmp)):
+                return QPixmap()
+            width = int(bmp.bmWidth)
+            height = int(bmp.bmHeight if info.hbmColor else bmp.bmHeight // 2)
+            if width <= 0 or height <= 0:
+                return QPixmap()
+
+            bmi = BITMAPINFOHEADER()
+            bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+            bmi.biWidth = width
+            bmi.biHeight = -height  # top-down 32bpp BGRA
+            bmi.biPlanes = 1
+            bmi.biBitCount = 32
+            bmi.biCompression = 0  # BI_RGB
+
+            buf_size = width * height * 4
+            color_buf = (ctypes.c_ubyte * buf_size)()
+            hdc = user32.GetDC(0)
+            try:
+                if not info.hbmColor:
+                    return QPixmap()
+                gdi32.GetDIBits(hdc, info.hbmColor, 0, height, color_buf, ctypes.byref(bmi), 0)
+                raw = bytearray(color_buf)
+                # 兼容旧式 32bpp 图标未写入 Alpha 通道的情况：从 hbmMask 补全不透明度
+                if not any(raw[3::4]) and info.hbmMask:
+                    mask_buf = (ctypes.c_ubyte * buf_size)()
+                    gdi32.GetDIBits(hdc, info.hbmMask, 0, height, mask_buf, ctypes.byref(bmi), 0)
+                    for i in range(0, buf_size, 4):
+                        raw[i + 3] = 0 if mask_buf[i] else 255
+            finally:
+                user32.ReleaseDC(0, hdc)
+
+            img = QImage(bytes(raw), width, height, width * 4, QImage.Format.Format_ARGB32).copy()
+            return QPixmap.fromImage(img)
+        finally:
+            if info.hbmColor:
+                gdi32.DeleteObject(info.hbmColor)
+            if info.hbmMask:
+                gdi32.DeleteObject(info.hbmMask)
+    except Exception:
+        return QPixmap()
+
+
+def _extract_win32_resource_pixmap(file_path: str, icon_index: int = 0, size: int = 64) -> QPixmap:
+    """用 PrivateExtractIconsW 从 .exe/.dll/.ico 提取高清无小箭头图标。"""
+    if sys.platform != "win32" or not file_path:
+        return QPixmap()
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        user32.PrivateExtractIconsW.argtypes = [
+            wintypes.LPCWSTR,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.POINTER(wintypes.HICON),
+            ctypes.POINTER(wintypes.UINT),
+            wintypes.UINT,
+            wintypes.UINT,
+        ]
+        user32.PrivateExtractIconsW.restype = wintypes.UINT
+        user32.DestroyIcon.argtypes = [wintypes.HICON]
+        user32.DestroyIcon.restype = wintypes.BOOL
+
+        hicon = wintypes.HICON(0)
+        icon_id = wintypes.UINT(0)
+        extracted = user32.PrivateExtractIconsW(
+            file_path,
+            int(icon_index),
+            size,
+            size,
+            ctypes.byref(hicon),
+            ctypes.byref(icon_id),
+            1,
+            0,
+        )
+        if extracted and hicon.value:
+            try:
+                return _hicon_to_qpixmap(int(hicon.value))
+            finally:
+                user32.DestroyIcon(hicon)
+    except Exception:
+        pass
+    return QPixmap()
+
+
+def _extract_win32_shell_pixmap_no_overlay(file_path: str) -> QPixmap:
+    """用 SHGetFileInfoW 提取文件/文件夹/快捷方式图标，刻意不传 SHGFI_LINKOVERLAY 以去掉快捷方式小箭头。"""
+    if sys.platform != "win32" or not file_path:
+        return QPixmap()
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class SHFILEINFOW(ctypes.Structure):
+            _fields_ = [
+                ("hIcon", wintypes.HICON),
+                ("iIcon", ctypes.c_int),
+                ("dwAttributes", wintypes.DWORD),
+                ("szDisplayName", wintypes.WCHAR * 260),
+                ("szTypeName", wintypes.WCHAR * 80),
+            ]
+
+        shell32 = ctypes.windll.shell32
+        user32 = ctypes.windll.user32
+        shell32.SHGetFileInfoW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            ctypes.POINTER(SHFILEINFOW),
+            wintypes.UINT,
+            wintypes.UINT,
+        ]
+        shell32.SHGetFileInfoW.restype = ctypes.c_size_t
+        user32.DestroyIcon.argtypes = [wintypes.HICON]
+        user32.DestroyIcon.restype = wintypes.BOOL
+
+        SHGFI_ICON = 0x000000100
+        SHGFI_LARGEICON = 0x000000000
+        sfi = SHFILEINFOW()
+        res = shell32.SHGetFileInfoW(
+            file_path, 0, ctypes.byref(sfi), ctypes.sizeof(sfi), SHGFI_ICON | SHGFI_LARGEICON
+        )
+        if res and sfi.hIcon:
+            try:
+                return _hicon_to_qpixmap(int(sfi.hIcon))
+            finally:
+                user32.DestroyIcon(sfi.hIcon)
+    except Exception:
+        pass
+    return QPixmap()
 
 
 class LauncherBridge(QObject):
@@ -73,8 +286,55 @@ class LauncherBridge(QObject):
                 return dict(exported)
         return {}
 
+    def _extract_clean_pixmap(self, src_path: str) -> QPixmap:
+        """提取不带快捷方式小箭头的干净图标：优先解析 .lnk/.url 真实目标与图标资源，避免 SHGFI_LINKOVERLAY。"""
+        p = Path(src_path)
+        suffix = p.suffix.lower()
+
+        if sys.platform == "win32":
+            if suffix == ".lnk":
+                target_path, icon_file, icon_index = resolve_windows_shortcut(src_path)
+                if icon_file:
+                    if Path(icon_file).suffix.lower() in _IMAGE_ICON_EXTS and icon_index == 0:
+                        pix = QIcon(icon_file).pixmap(64, 64)
+                        if not pix.isNull():
+                            return pix
+                    pix = _extract_win32_resource_pixmap(icon_file, icon_index, 64)
+                    if not pix.isNull():
+                        return pix
+                if target_path:
+                    return self._extract_clean_pixmap(target_path)
+                # 兜底（如 UWP / Shell 命名空间快捷方式）：直接调 SHGetFileInfoW 且不加 SHGFI_LINKOVERLAY
+                pix = _extract_win32_shell_pixmap_no_overlay(src_path)
+                if not pix.isNull():
+                    return pix
+            elif suffix == ".url":
+                icon_file, icon_index = parse_url_shortcut_icon(src_path)
+                if icon_file:
+                    if Path(icon_file).suffix.lower() in _IMAGE_ICON_EXTS and icon_index == 0:
+                        pix = QIcon(icon_file).pixmap(64, 64)
+                        if not pix.isNull():
+                            return pix
+                    pix = _extract_win32_resource_pixmap(icon_file, icon_index, 64)
+                    if not pix.isNull():
+                        return pix
+                pix = _extract_win32_shell_pixmap_no_overlay(src_path)
+                if not pix.isNull():
+                    return pix
+            elif suffix in _RESOURCE_ICON_EXTS:
+                pix = _extract_win32_resource_pixmap(src_path, 0, 64)
+                if not pix.isNull():
+                    return pix
+            else:
+                pix = _extract_win32_shell_pixmap_no_overlay(src_path)
+                if not pix.isNull():
+                    return pix
+
+        icon = self._icon_provider.icon(QFileInfo(src_path))
+        return icon.pixmap(64, 64)
+
     def _extract_icon_url(self, item: dict[str, Any]) -> str:
-        """解析磁贴显示图标 URL：优先用户自定义图片/ICO，其次提取原文件/快捷方式图标。"""
+        """解析磁贴显示图标 URL：优先用户自定义图片/ICO，其次提取无小箭头的原文件/快捷方式图标。"""
         override = str(item.get("icon_override") or "").strip()
         if override:
             p = Path(override)
@@ -109,15 +369,14 @@ class LauncherBridge(QObject):
             mtime = int(Path(src_path).stat().st_mtime)
         except OSError:
             mtime = 0
-        cache_key = f"native:{src_path}:{mtime}"
+        cache_key = f"native_clean:{src_path}:{mtime}"
         if cache_key in self._icon_url_cache:
             return self._icon_url_cache[cache_key]
         try:
             digest = hashlib.md5(cache_key.encode("utf-8")).hexdigest()[:12]
-            out_png = self._ctx.cache_dir / f"native_{digest}.png"
+            out_png = self._ctx.cache_dir / f"native_clean_{digest}.png"
             if not out_png.is_file():
-                icon = self._icon_provider.icon(QFileInfo(src_path))
-                pix = icon.pixmap(64, 64)
+                pix = self._extract_clean_pixmap(src_path)
                 if not pix.isNull():
                     pix.save(str(out_png), "PNG")
             if out_png.is_file():

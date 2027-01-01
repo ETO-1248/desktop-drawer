@@ -79,32 +79,206 @@ def derive_label_for_path(path_str: str) -> str:
     return p.name or p.stem or "快捷方式"
 
 
+def _safe_shortcut_stem(label: str, fallback: str) -> str:
+    """将显示名称净化为安全的跨平台快捷方式文件名前缀。"""
+    bad = '<>:"/\\|?*'
+    cleaned = "".join("_" if (ch in bad or ord(ch) < 32) else ch for ch in (label or "").strip())
+    cleaned = cleaned.strip(". ")
+    return (cleaned[:40] or fallback)
+
+
 def _create_windows_lnk(target_path: str, lnk_path: Path) -> bool:
-    """在 Windows 下通过 WScript.Shell 创建标准 .lnk 快捷方式。"""
+    """在 Windows 下为应用程序本体/文件/文件夹创建标准 .lnk 快捷方式（COM 优先，PowerShell 兜底）。"""
     if sys.platform != "win32":
         return False
+
+    norm_target = os.path.normpath(str(Path(target_path).resolve()))
+    norm_lnk = os.path.normpath(str(lnk_path.resolve()))
+    src = Path(norm_target)
+    work_dir = os.path.normpath(str(src.parent if src.is_file() else src))
+    icon_loc = f"{norm_target},0" if src.suffix.lower() in {".exe", ".ico", ".dll"} else ""
+
+    # 路径 1：进程内 WScript.Shell COM（最快，无子进程）
     try:
+        try:
+            import pythoncom  # type: ignore[import-not-found]
+
+            pythoncom.CoInitialize()
+        except Exception:
+            pass
         import win32com.client  # type: ignore[import-not-found]
 
         shell = win32com.client.Dispatch("WScript.Shell")
-        shortcut = shell.CreateShortcut(str(lnk_path))
-        shortcut.TargetPath = target_path
-        src = Path(target_path)
-        if src.is_file():
-            shortcut.WorkingDirectory = str(src.parent)
-        elif src.is_dir():
-            shortcut.WorkingDirectory = str(src)
+        shortcut = shell.CreateShortcut(norm_lnk)
+        shortcut.TargetPath = norm_target
+        shortcut.WorkingDirectory = work_dir
+        if icon_loc:
+            shortcut.IconLocation = icon_loc
         shortcut.Save()
-        return lnk_path.is_file()
+        if Path(norm_lnk).is_file():
+            return True
+    except Exception:
+        pass
+
+    # 路径 2：系统内置 PowerShell WScript.Shell 兜底（环境变量传参，彻底规避路径转义与中文编码问题）
+    try:
+        env = os.environ.copy()
+        env["DD_LNK_PATH"] = norm_lnk
+        env["DD_LNK_TARGET"] = norm_target
+        env["DD_LNK_WORKDIR"] = work_dir
+        env["DD_LNK_ICON"] = icon_loc
+        script = (
+            "$ws = New-Object -ComObject WScript.Shell; "
+            "$sc = $ws.CreateShortcut($env:DD_LNK_PATH); "
+            "$sc.TargetPath = $env:DD_LNK_TARGET; "
+            "$sc.WorkingDirectory = $env:DD_LNK_WORKDIR; "
+            "if ($env:DD_LNK_ICON) { $sc.IconLocation = $env:DD_LNK_ICON }; "
+            "$sc.Save()"
+        )
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        res = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=6,
+            creationflags=creationflags,
+            check=False,
+        )
+        return res.returncode == 0 and Path(norm_lnk).is_file()
     except Exception:
         return False
+
+
+def parse_icon_location(raw: str) -> tuple[str, int]:
+    """解析 Windows 快捷方式 IconLocation 字符串（如 'C:\\App\\app.exe,0' 或 'imageres.dll,-109'）。"""
+    text = str(raw or "").strip()
+    if not text:
+        return "", 0
+    idx = 0
+    if "," in text:
+        left, right = text.rsplit(",", 1)
+        try:
+            idx = int(right.strip())
+            text = left.strip()
+        except ValueError:
+            pass
+    text = text.strip().strip('"')
+    if not text:
+        return "", 0
+    expanded = os.path.expandvars(os.path.expanduser(text))
+    p = Path(expanded)
+    if p.exists():
+        return str(p), idx
+    # 处理仅写文件名（如 shell32.dll / imageres.dll）的情况
+    found = shutil.which(expanded)
+    if found:
+        return found, idx
+    sys_root = os.environ.get("SystemRoot", "")
+    if sys_root:
+        sys32 = Path(sys_root) / "System32" / expanded
+        if sys32.is_file():
+            return str(sys32), idx
+    return "", 0
+
+
+def parse_url_shortcut_icon(url_path: str) -> tuple[str, int]:
+    """解析 Windows .url 互联网快捷方式中的 IconFile 与 IconIndex。"""
+    p = Path(url_path)
+    if not p.is_file():
+        return "", 0
+    icon_file = ""
+    icon_index = 0
+    try:
+        content = p.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return "", 0
+    for line in content.splitlines():
+        stripped = line.strip()
+        if "=" not in stripped:
+            continue
+        k, v = stripped.split("=", 1)
+        key = k.strip().lower()
+        val = v.strip()
+        if key == "iconfile":
+            icon_file = val
+        elif key == "iconindex":
+            try:
+                icon_index = int(val)
+            except ValueError:
+                icon_index = 0
+    if not icon_file:
+        return "", 0
+    return parse_icon_location(f"{icon_file},{icon_index}")
+
+
+def resolve_windows_shortcut(lnk_path: str) -> tuple[str, str, int]:
+    """解析 Windows .lnk 快捷方式，返回 (target_path, icon_file, icon_index) 以供无小箭头提取原图标。"""
+    if sys.platform != "win32" or not lnk_path or not Path(lnk_path).is_file():
+        return "", "", 0
+    norm_lnk = os.path.normpath(str(Path(lnk_path).resolve()))
+    raw_target = ""
+    raw_icon = ""
+
+    # 路径 1：进程内 WScript.Shell COM
+    try:
+        try:
+            import pythoncom  # type: ignore[import-not-found]
+
+            pythoncom.CoInitialize()
+        except Exception:
+            pass
+        import win32com.client  # type: ignore[import-not-found]
+
+        shell = win32com.client.Dispatch("WScript.Shell")
+        sc = shell.CreateShortcut(norm_lnk)
+        raw_target = str(getattr(sc, "TargetPath", "") or "").strip()
+        raw_icon = str(getattr(sc, "IconLocation", "") or "").strip()
+    except Exception:
+        # 路径 2：PowerShell 兜底
+        try:
+            env = os.environ.copy()
+            env["DD_LNK_PATH"] = norm_lnk
+            script = (
+                "$ws = New-Object -ComObject WScript.Shell; "
+                "$sc = $ws.CreateShortcut($env:DD_LNK_PATH); "
+                "Write-Output $sc.TargetPath; "
+                "Write-Output $sc.IconLocation"
+            )
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            res = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=5,
+                creationflags=creationflags,
+                check=False,
+            )
+            if res.returncode == 0:
+                lines = [ln.strip() for ln in res.stdout.splitlines()]
+                if len(lines) >= 1:
+                    raw_target = lines[0]
+                if len(lines) >= 2:
+                    raw_icon = lines[1]
+        except Exception:
+            return "", "", 0
+
+    target_path = ""
+    if raw_target:
+        expanded_t = os.path.expandvars(os.path.expanduser(raw_target.strip('"')))
+        if Path(expanded_t).exists():
+            target_path = expanded_t
+
+    icon_file, icon_index = parse_icon_location(raw_icon)
+    return target_path, icon_file, icon_index
 
 
 def pin_dropped_path(
     raw_url_or_path: str,
     shortcuts_dir: Path,
 ) -> dict[str, str] | None:
-    """将拖入的文件/文件夹/快捷方式固定到用户快捷方式目录，返回新磁贴条目。"""
+    """将拖入的应用程序本体、文件、文件夹或快捷方式固定到用户快捷方式目录，返回新磁贴条目。"""
     local = url_or_path_to_local(raw_url_or_path)
     if not local:
         return None
@@ -124,6 +298,7 @@ def pin_dropped_path(
 
     item_id = uuid.uuid4().hex[:8]
     label = derive_label_for_path(str(src))
+    safe_stem = _safe_shortcut_stem(label, item_id)
     shortcut_path = ""
     effective_target = str(src)
 
@@ -131,12 +306,12 @@ def pin_dropped_path(
         shortcuts_dir.mkdir(parents=True, exist_ok=True)
         suffix = src.suffix.lower()
         if suffix in {".lnk", ".url"} and src.is_file():
-            dest = shortcuts_dir / f"{item_id}{suffix}"
+            dest = shortcuts_dir / f"{safe_stem}_{item_id}{suffix}"
             shutil.copy2(src, dest)
             shortcut_path = str(dest)
             effective_target = str(dest)
         else:
-            dest_lnk = shortcuts_dir / f"{item_id}.lnk"
+            dest_lnk = shortcuts_dir / f"{safe_stem}_{item_id}.lnk"
             if _create_windows_lnk(str(src), dest_lnk):
                 shortcut_path = str(dest_lnk)
                 effective_target = str(dest_lnk)
