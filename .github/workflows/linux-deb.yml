@@ -15,8 +15,8 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHON: python3
-      WORKDIR: ${{ github.workspace }}/../build-deb
-      OUTDIR: ${{ github.workspace }}/../dist-deb
+      WORKDIR: ${{ github.workspace }}/build-deb
+      OUTDIR: ${{ github.workspace }}/dist-deb
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -71,4 +71,5 @@ jobs:
         with:
           name: DeskDrawer-Linux-deb
           path: ${{ env.OUTDIR }}/*.deb
+          if-no-files-found: error
           retention-days: 3
