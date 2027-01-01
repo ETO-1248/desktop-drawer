@@ -180,8 +180,9 @@ Item {
 
         Loader {
             id: moduleContentLoader
-            active: root.contentUrl !== ""
-            visible: active
+            asynchronous: true
+            active: !root.hiddenCard && root.contentUrl !== ""
+            visible: status === Loader.Ready
             anchors.fill: card
             anchors.leftMargin: 14
             anchors.rightMargin: 14
@@ -202,20 +203,24 @@ Item {
             }
         }
 
-        DemoCardContent {
-            id: content
-            visible: root.contentUrl === ""
+        Loader {
+            id: demoContentLoader
+            active: !root.hiddenCard && root.contentUrl === ""
+            visible: active
             anchors.fill: card
             anchors.leftMargin: 14
             anchors.rightMargin: 14
             anchors.topMargin: 10
             anchors.bottomMargin: 12
-            cardId: root.cardId
-            colors: root.colors
-            translations: root.translations
-            bannerOverflowMode: root.bannerOverflowMode
-            onBannerOverflowModeToggleRequested: root.bannerOverflowModeToggleRequested()
             z: 2
+
+            sourceComponent: DemoCardContent {
+                cardId: root.cardId
+                colors: root.colors
+                translations: root.translations
+                bannerOverflowMode: root.bannerOverflowMode
+                onBannerOverflowModeToggleRequested: root.bannerOverflowModeToggleRequested()
+            }
         }
 
         // ---------- 悬停渐显微工具栏 ----------

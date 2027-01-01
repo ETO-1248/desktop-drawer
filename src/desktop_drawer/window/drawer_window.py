@@ -67,6 +67,7 @@ from desktop_drawer.utils.external_editor import (
 from desktop_drawer.utils.i18n import LocaleManager
 from desktop_drawer.utils.logging_ctl import close_logging, configure_logging, delete_logs
 from desktop_drawer.utils.safe_mode import apply_safe_mode
+from desktop_drawer.utils.throttler import WakeGuard
 from desktop_drawer.utils.ntp_sync import (
     DEFAULT_NTP_SERVER,
     DEFAULT_TZ_OFFSET,
@@ -206,11 +207,11 @@ class DrawerUiController(QObject):
         self._disable_logs = False
         self._safe_mode = False
 
-        # 关于与更新检查
+        # 关于与更新检查（惰性读取运行环境与许可证全文，减少冷启动 I/O）
         self._app_version = read_app_version()
         self._build_commit = read_git_commit()
-        self._runtime_summary = read_runtime_summary()
-        self._license_text = read_license_text()
+        self._runtime_summary: str | None = None
+        self._license_text: str | None = None
         self._third_party_projects = third_party_projects()
         self._update_channel = "release"
         self._auto_check_updates = False
@@ -450,8 +451,18 @@ class DrawerUiController(QObject):
     bilibiliUrl = Property(str, lambda self: BILIBILI_URL, constant=True)
     appVersion = Property(str, lambda self: self._app_version, constant=True)
     buildCommit = Property(str, lambda self: self._build_commit, constant=True)
-    runtimeSummary = Property(str, lambda self: self._runtime_summary, constant=True)
-    licenseText = Property(str, lambda self: self._license_text, constant=True)
+    def _get_runtime_summary(self) -> str:
+        if self._runtime_summary is None:
+            self._runtime_summary = read_runtime_summary()
+        return self._runtime_summary
+
+    def _get_license_text(self) -> str:
+        if self._license_text is None:
+            self._license_text = read_license_text()
+        return self._license_text
+
+    runtimeSummary = Property(str, _get_runtime_summary, constant=True)
+    licenseText = Property(str, _get_license_text, constant=True)
     thirdPartyProjects = Property("QVariantList", lambda self: list(self._third_party_projects), constant=True)
 
     autoCheckUpdates = Property(bool, lambda self: self._auto_check_updates, notify=updateStateChanged)
@@ -485,12 +496,20 @@ class DrawerUiController(QObject):
     # ---------- NTP 校时调度 ----------
     def _update_ntp_timer(self) -> None:
         if self._time_source == "ntp" and self._ntp_auto_sync:
-            self._ntp_timer.start(self._ntp_interval_min * 60 * 1000)
+            interval_sec = self._ntp_interval_min * 60
+            self._ntp_wake_guard = WakeGuard(expected_interval_sec=interval_sec)
+            self._ntp_timer.start(interval_sec * 1000)
         else:
             self._ntp_timer.stop()
 
     def _on_ntp_timer(self) -> None:
-        if self._time_source == "ntp" and not self._ntp_syncing:
+        if self._time_source != "ntp" or self._ntp_syncing:
+            return
+        guard = getattr(self, "_ntp_wake_guard", None)
+        stagger = guard.check_stagger_ms("ntp_sync") if guard is not None else 0
+        if stagger > 0:
+            QTimer.singleShot(stagger, lambda: self._start_ntp_sync(notify_toast=False))
+        else:
             self._start_ntp_sync(notify_toast=False)
 
     def _start_ntp_sync(self, *, notify_toast: bool) -> None:

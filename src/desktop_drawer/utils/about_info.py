@@ -43,9 +43,66 @@ def read_app_version() -> str:
     return APP_VERSION
 
 
-def read_git_commit() -> str:
-    """读取当前仓库短 Commit 与分支名（无 git 环境时返回 'local'）。"""
-    root = _repo_root()
+def _read_git_head_fast(repo_root: Path) -> str | None:
+    """直接解析 .git/HEAD 与 refs/，避免 Windows 启动期拉起 2 次 git.exe 子进程（耗时 <0.1ms）。"""
+    git_entry = repo_root / ".git"
+    if not git_entry.exists():
+        return "release"
+    git_dir = git_entry
+    if git_entry.is_file():
+        # 支持 git worktree / submodule 的 gitdir 指针文件
+        try:
+            line = git_entry.read_text(encoding="utf-8").strip()
+            if line.lower().startswith("gitdir:"):
+                pointed = Path(line.split(":", 1)[1].strip())
+                git_dir = pointed if pointed.is_absolute() else (repo_root / pointed).resolve()
+        except OSError:
+            return None
+    head_file = git_dir / "HEAD"
+    if not head_file.is_file():
+        return None
+    try:
+        head_text = head_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not head_text:
+        return None
+    if head_text.startswith("ref:"):
+        ref_rel = head_text.split(":", 1)[1].strip()
+        branch = ref_rel.removeprefix("refs/heads/")
+        ref_file = git_dir / ref_rel
+        sha = ""
+        if ref_file.is_file():
+            try:
+                sha = ref_file.read_text(encoding="utf-8").strip()[:7]
+            except OSError:
+                sha = ""
+        if not sha:
+            packed = git_dir / "packed-refs"
+            if packed.is_file():
+                try:
+                    for raw in packed.read_text(encoding="utf-8").splitlines():
+                        if raw.startswith("#") or " " not in raw:
+                            continue
+                        obj_sha, ref_name = raw.split(" ", 1)
+                        if ref_name.strip() == ref_rel:
+                            sha = obj_sha.strip()[:7]
+                            break
+                except OSError:
+                    pass
+        if sha:
+            return f"{sha} ({branch})" if branch else sha
+        return None
+    # detached HEAD 直接包含完整 40 位 SHA
+    return head_text[:7]
+
+
+def read_git_commit(repo_root: Path | None = None) -> str:
+    """读取当前仓库短 Commit 与分支名（优先纯文件解析，无 git 环境时返回 'release'/'local'）。"""
+    root = repo_root if repo_root is not None else _repo_root()
+    fast = _read_git_head_fast(root)
+    if fast is not None:
+        return fast
     if not (root / ".git").exists():
         return "release"
     try:

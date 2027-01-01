@@ -121,8 +121,33 @@ FluentWindow {
     }
 
     function refreshRows() {
-        drawerModel.clear()
         const cards = ctrl.cards || []
+        let sameOrder = (drawerModel.count === cards.length)
+        if (sameOrder) {
+            for (let i = 0; i < cards.length; ++i) {
+                if (drawerModel.get(i).cardId !== cards[i].id) {
+                    sameOrder = false
+                    break
+                }
+            }
+        }
+        if (sameOrder) {
+            const fields = [
+                "autoCollapse", "collapseDelay", "allowSwipe",
+                "swipeThreshold", "touchDeadzone", "folded", "hidden"
+            ]
+            for (let i = 0; i < cards.length; ++i) {
+                const row = drawerModel.get(i)
+                const card = cards[i]
+                for (let j = 0; j < fields.length; ++j) {
+                    const key = fields[j]
+                    if (row[key] !== card[key])
+                        drawerModel.setProperty(i, key, card[key])
+                }
+            }
+            return
+        }
+        drawerModel.clear()
         for (let i = 0; i < cards.length; ++i) {
             const card = cards[i]
             drawerModel.append({

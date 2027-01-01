@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Any
 
 _HANDLER_ATTR = "_deskdrawer_file_handler"
 _LOG_FILENAME = "deskdrawer.log"
@@ -80,3 +81,42 @@ def delete_logs(logs_root: Path, *, keep_disabled: bool = False) -> int:
     else:
         pkg_logger.disabled = True
     return removed
+
+
+_RINUI_NOISE_PATTERNS: tuple[str, ...] = (
+    "ScrollBar attached property must be attached to an object deriving from Flickable or ScrollView",
+    "Calendar.qml:509: ReferenceError: date is not defined",
+    "CalendarDatePicker.qml:72: TypeError: Cannot read property 'height' of null",
+    "Member enabled of the object Base_QMLTYPE_",
+)
+
+
+def is_known_rinui_noise(message: str) -> bool:
+    """识别 RinUI 0.5.0 在 Qt 6.12 下已知的无害内部告警，避免淹没真实日志。"""
+    text = str(message or "")
+    return any(pattern in text for pattern in _RINUI_NOISE_PATTERNS)
+
+
+def install_rinui_noise_filter() -> bool:
+    """安装轻量 Qt 消息过滤器屏蔽已知 RinUI 0.5.0 内部噪音（设 DESKDRAWER_SHOW_RINUI_WARNINGS=1 可关闭）。"""
+    import os
+    import sys
+
+    if os.environ.get("DESKDRAWER_SHOW_RINUI_WARNINGS") == "1":
+        return False
+    try:
+        from PySide6.QtCore import QtMsgType, qInstallMessageHandler
+
+        def _handler(msg_type: Any, _context: Any, message: str) -> None:
+            if msg_type in (QtMsgType.QtDebugMsg, QtMsgType.QtInfoMsg, QtMsgType.QtWarningMsg):
+                if is_known_rinui_noise(message):
+                    return
+            try:
+                sys.stderr.write(f"{message}\n")
+            except Exception:
+                pass
+
+        qInstallMessageHandler(_handler)
+        return True
+    except Exception:
+        return False

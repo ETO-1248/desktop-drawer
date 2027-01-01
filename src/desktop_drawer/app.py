@@ -16,7 +16,11 @@ from desktop_drawer.utils.assets import (
     load_app_icon,
     register_bundled_fonts,
 )
-from desktop_drawer.utils.logging_ctl import close_logging, configure_logging
+from desktop_drawer.utils.logging_ctl import (
+    close_logging,
+    configure_logging,
+    install_rinui_noise_filter,
+)
 from desktop_drawer.utils.safe_mode import (
     apply_safe_mode,
     handle_fatal_error,
@@ -82,6 +86,8 @@ def main(argv: list[str] | None = None) -> int:
             roots.logs_root,
             disabled=bool(saved_settings.get("disable_logs", False)),
         )
+        if not is_safe_mode_active():
+            install_rinui_noise_filter()
         apply_app_font(
             app,
             locale=str(saved_settings.get("language", "zh_CN")),
