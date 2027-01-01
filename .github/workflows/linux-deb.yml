@@ -15,8 +15,8 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHON: python3
-      WORKDIR: ${{ runner.temp }}/build-deb
-      OUTDIR: ${{ runner.temp }}/dist-deb
+      WORKDIR: ${{ github.workspace }}/../build-deb
+      OUTDIR: ${{ github.workspace }}/../dist-deb
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -70,5 +70,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: DeskDrawer-Linux-deb
-          path: ${{ runner.temp }}/dist-deb/*.deb
+          path: ${{ env.OUTDIR }}/*.deb
           retention-days: 3
