@@ -23,7 +23,7 @@ from desktop_drawer.utils.i18n import LocaleManager
 
 _SRC_ROOT = Path(__file__).resolve().parents[1] / "src" / "desktop_drawer"
 _CORE_LOCALES = _SRC_ROOT / "locales"
-_EXPECTED_MODULES = {"clock", "dday", "banner", "news", "launcher"}
+_EXPECTED_MODULES = {"clock", "dday", "weather", "schedule", "banner", "news", "launcher"}
 
 
 class OfficialModulesScanAndIsolationTest(unittest.TestCase):

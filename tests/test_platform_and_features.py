@@ -45,7 +45,7 @@ from desktop_drawer.utils.ntp_sync import (
 
 _SRC_ROOT = Path(__file__).resolve().parents[1] / "src" / "desktop_drawer"
 _LANGUAGES = ("zh_CN", "zh_TW", "ja_JP", "en_US")
-_MODULES = ("clock", "dday", "banner", "news", "launcher")
+_MODULES = ("clock", "dday", "weather", "schedule", "banner", "news", "launcher")
 
 
 class AssetsAndFontsTest(unittest.TestCase):

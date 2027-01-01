@@ -1,0 +1,351 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Window
+import RinUI
+import DeskDrawerUI
+
+// 官方日程 / 课表模块总控设置页（ClassIsland / CSES 导入导出 + 单双周配置 + 按日可视化课表编辑）
+Column {
+    id: root
+
+    property var bridge: null
+    property bool syncingControls: false
+    readonly property var hostWin: Window.window
+    spacing: 4
+
+    function t(key, fallback) {
+        if (bridge && bridge.strings && bridge.strings[key])
+            return bridge.strings[key]
+        return fallback || ""
+    }
+
+    function parseIsoDate(iso) {
+        if (!iso || iso.length < 10)
+            return null
+        const parts = iso.split("-")
+        if (parts.length !== 3)
+            return null
+        const y = parseInt(parts[0], 10)
+        const m = parseInt(parts[1], 10)
+        const d = parseInt(parts[2], 10)
+        if (isNaN(y) || isNaN(m) || isNaN(d))
+            return null
+        return new Date(y, m - 1, d)
+    }
+
+    function formatIsoDate(dt) {
+        if (!dt || isNaN(dt.getTime()))
+            return ""
+        const y = dt.getFullYear()
+        const m = dt.getMonth() + 1
+        const d = dt.getDate()
+        return y + "-" + (m < 10 ? "0" + m : "" + m) + "-" + (d < 10 ? "0" + d : "" + d)
+    }
+
+    function syncFields() {
+        if (!bridge)
+            return
+        syncingControls = true
+        const dt = parseIsoDate(bridge.semesterStart)
+        if (dt && semesterPicker)
+            semesterPicker.date = dt
+        syncingControls = false
+    }
+
+    onBridgeChanged: syncFields()
+    Component.onCompleted: syncFields()
+
+    Connections {
+        target: root.bridge
+        ignoreUnknownSignals: true
+        function onConfigChanged() { root.syncFields() }
+        function onImportFinished(ok, message) {
+            if (root.hostWin && root.hostWin.showToast)
+                root.hostWin.showToast(ok ? "success" : "warning", message, "", 2400)
+        }
+    }
+
+    // 分组 1：ClassIsland / CSES 课表导入导出
+    Text {
+        typography: Typography.BodyStrong
+        text: root.t("schedule.settings.profileSection", "Timetable Profile")
+        bottomPadding: 4
+    }
+
+    SettingCard {
+        width: parent.width
+        icon.name: "ic_fluent_calendar_agenda_20_regular"
+        title: (root.bridge && root.bridge.profileName)
+            ? root.bridge.profileName
+            : root.t("schedule.settings.profileTitle", "Timetable Profile")
+        description: root.bridge ? root.bridge.profileSummary : ""
+
+        RowLayout {
+            spacing: 8
+
+            Button {
+                highlighted: true
+                icon.name: "ic_fluent_arrow_download_20_regular"
+                text: root.t("schedule.settings.importBtn", "Import ClassIsland / CSES")
+                onClicked: if (root.bridge) root.bridge.importClassIslandFile()
+            }
+
+            Button {
+                icon.name: "ic_fluent_arrow_upload_20_regular"
+                text: root.t("schedule.settings.exportBtn", "Export ClassIsland")
+                onClicked: if (root.bridge) root.bridge.exportClassIslandFile()
+            }
+        }
+    }
+
+    // 分组 2：学期与显示选项
+    Item { width: 1; height: 8 }
+
+    Text {
+        typography: Typography.BodyStrong
+        text: root.t("schedule.settings.displaySection", "Schedule & Display")
+        bottomPadding: 4
+    }
+
+    SettingCard {
+        width: parent.width
+        icon.name: "ic_fluent_calendar_20_regular"
+        title: root.t("schedule.settings.semesterStart", "Semester start")
+        description: root.bridge ? root.bridge.currentWeekSummary : ""
+
+        CalendarDatePicker {
+            id: semesterPicker
+            Layout.preferredWidth: 170
+            textFormat: "yyyy-MM-dd"
+            placeholderText: root.t("schedule.settings.pickDate", "Pick a date")
+            onDateSelected: (dt) => {
+                if (!root.syncingControls && root.bridge) {
+                    const iso = root.formatIsoDate(dt)
+                    if (iso !== "")
+                        root.bridge.setSemesterStart(iso)
+                }
+            }
+        }
+    }
+
+    SettingCard {
+        width: parent.width
+        icon.name: "ic_fluent_calendar_arrow_repeat_all_20_regular"
+        title: root.t("schedule.settings.weekCycle", "Week rotation cycle")
+        description: root.t("schedule.settings.weekCycleDesc", "")
+
+        ScrollComboBox {
+            Layout.preferredWidth: 160
+            model: [
+                root.t("schedule.settings.cycle.1", "Every week"),
+                root.t("schedule.settings.cycle.2", "Odd / Even weeks"),
+                root.t("schedule.settings.cycle.3", "3-week cycle"),
+                root.t("schedule.settings.cycle.4", "4-week cycle")
+            ]
+            currentIndex: root.bridge ? Math.max(0, Math.min(3, root.bridge.weekCycleTotal - 1)) : 1
+            onActivated: (idx) => {
+                if (root.bridge)
+                    root.bridge.setWeekCycleTotal(idx + 1)
+            }
+        }
+    }
+
+    SettingCard {
+        width: parent.width
+        icon.name: "ic_fluent_clock_20_regular"
+        title: root.t("schedule.settings.showBreaks", "Show break periods")
+
+        Switch {
+            checked: root.bridge ? root.bridge.showBreaks : false
+            checkedText: ""
+            uncheckedText: ""
+            onToggled: if (root.bridge) root.bridge.setShowBreaks(checked)
+        }
+    }
+
+    SettingCard {
+        width: parent.width
+        icon.name: "ic_fluent_calendar_day_20_regular"
+        title: root.t("schedule.settings.showTeacher", "Show teacher info")
+
+        Switch {
+            checked: root.bridge ? root.bridge.showTeacher : true
+            checkedText: ""
+            uncheckedText: ""
+            onToggled: if (root.bridge) root.bridge.setShowTeacher(checked)
+        }
+    }
+
+    SettingCard {
+        width: parent.width
+        icon.name: "ic_fluent_calendar_checkmark_20_regular"
+        title: root.t("schedule.settings.hideFinished", "Hide finished classes")
+
+        Switch {
+            checked: root.bridge ? root.bridge.hideFinished : false
+            checkedText: ""
+            uncheckedText: ""
+            onToggled: if (root.bridge) root.bridge.setHideFinished(checked)
+        }
+    }
+
+    // 分组 3：按星期编辑课程
+    Item { width: 1; height: 8 }
+
+    RowLayout {
+        width: parent.width
+        spacing: 8
+
+        Text {
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            typography: Typography.BodyStrong
+            text: root.t("schedule.settings.editorSection", "Daily Classes")
+        }
+
+        ScrollComboBox {
+            Layout.preferredWidth: 112
+            readonly property var weekdayOrder: [1, 2, 3, 4, 5, 6, 0]
+            model: [
+                root.t("schedule.day.mon", "Mon"),
+                root.t("schedule.day.tue", "Tue"),
+                root.t("schedule.day.wed", "Wed"),
+                root.t("schedule.day.thu", "Thu"),
+                root.t("schedule.day.fri", "Fri"),
+                root.t("schedule.day.sat", "Sat"),
+                root.t("schedule.day.sun", "Sun")
+            ]
+            currentIndex: {
+                const wd = root.bridge ? root.bridge.editWeekday : 1
+                const i = weekdayOrder.indexOf(wd)
+                return i >= 0 ? i : 0
+            }
+            onActivated: (idx) => {
+                if (root.bridge && idx >= 0 && idx < weekdayOrder.length)
+                    root.bridge.setEditWeekday(weekdayOrder[idx])
+            }
+        }
+
+        ScrollComboBox {
+            visible: root.bridge ? root.bridge.weekCycleTotal > 1 : true
+            Layout.preferredWidth: 118
+            model: {
+                const total = root.bridge ? root.bridge.weekCycleTotal : 2
+                const out = [root.t("schedule.settings.div.all", "Every week")]
+                if (total === 2) {
+                    out.push(root.t("schedule.weekOdd", "Odd week"))
+                    out.push(root.t("schedule.weekEven", "Even week"))
+                } else {
+                    for (let i = 1; i <= total; ++i)
+                        out.push(root.t("schedule.settings.div.nth", "Week ") + i)
+                }
+                return out
+            }
+            currentIndex: root.bridge ? root.bridge.editWeekDiv : 0
+            onActivated: (idx) => {
+                if (root.bridge)
+                    root.bridge.setEditWeekDiv(idx)
+            }
+        }
+
+        Button {
+            icon.name: "ic_fluent_add_20_regular"
+            text: root.t("schedule.settings.addClass", "Add")
+            onClicked: if (root.bridge) root.bridge.addClassRow()
+        }
+    }
+
+    Item { width: 1; height: 2 }
+
+    Text {
+        visible: !root.bridge || (root.bridge.editorEntries || []).length === 0
+        width: parent.width
+        typography: Typography.Caption
+        color: Theme.currentTheme.colors.textSecondaryColor
+        text: root.t("schedule.settings.noClassesForDay", "No classes configured for this day.")
+    }
+
+    Repeater {
+        model: root.bridge ? root.bridge.editorEntries : []
+
+        delegate: Frame {
+            width: root.width
+            padding: 10
+
+            RowLayout {
+                width: parent.width
+                spacing: 8
+
+                TextField {
+                    id: startField
+                    Layout.preferredWidth: 72
+                    text: modelData.start
+                    placeholderText: "08:00"
+                    onEditingFinished: {
+                        if (root.bridge)
+                            root.bridge.updateClassRow(modelData.index, text, endField.text, subjectField.text, teacherField.text)
+                    }
+                }
+
+                Text {
+                    typography: Typography.Caption
+                    color: Theme.currentTheme.colors.textSecondaryColor
+                    text: "–"
+                }
+
+                TextField {
+                    id: endField
+                    Layout.preferredWidth: 72
+                    text: modelData.end
+                    placeholderText: "08:45"
+                    onEditingFinished: {
+                        if (root.bridge)
+                            root.bridge.updateClassRow(modelData.index, startField.text, text, subjectField.text, teacherField.text)
+                    }
+                }
+
+                TextField {
+                    id: subjectField
+                    Layout.fillWidth: true
+                    text: modelData.subject
+                    placeholderText: root.t("schedule.settings.subjectPlaceholder", "Subject")
+                    onEditingFinished: {
+                        if (root.bridge)
+                            root.bridge.updateClassRow(modelData.index, startField.text, endField.text, text, teacherField.text)
+                    }
+                }
+
+                TextField {
+                    id: teacherField
+                    Layout.preferredWidth: 104
+                    text: modelData.teacher
+                    placeholderText: root.t("schedule.settings.teacherPlaceholder", "Teacher / Room")
+                    onEditingFinished: {
+                        if (root.bridge)
+                            root.bridge.updateClassRow(modelData.index, startField.text, endField.text, subjectField.text, text)
+                    }
+                }
+
+                ToolButton {
+                    icon.name: "ic_fluent_arrow_up_20_regular"
+                    enabled: modelData.index > 0
+                    onClicked: if (root.bridge) root.bridge.moveClassRow(modelData.index, -1)
+                }
+
+                ToolButton {
+                    icon.name: "ic_fluent_arrow_down_20_regular"
+                    enabled: root.bridge && modelData.index < (root.bridge.editorEntries.length - 1)
+                    onClicked: if (root.bridge) root.bridge.moveClassRow(modelData.index, 1)
+                }
+
+                ToolButton {
+                    icon.name: "ic_fluent_delete_20_regular"
+                    onClicked: if (root.bridge) root.bridge.removeClassRow(modelData.index)
+                }
+            }
+        }
+    }
+
+    Item { width: 1; height: 8 }
+}
