@@ -345,15 +345,15 @@ Item {
 
             Rectangle {
                 anchors.centerIn: parent
-                width: (resizeMouse.pressed || resizeMouse.containsMouse) ? 48 : 30
+                width: (resizeMouse.pressed || resizeMouse.containsMouse) ? 48 : 32
                 height: 3
                 radius: 2
                 color: (resizeMouse.pressed || resizeMouse.containsMouse)
                     ? (root.colors ? root.colors.accent : "#2563EB")
                     : (root.colors ? root.colors.inkSoft : "#94A3B8")
                 opacity: resizeMouse.pressed
-                    ? 0.9
-                    : (resizeMouse.containsMouse ? 0.72 : (hoverHandler.hovered ? 0.34 : 0.0))
+                    ? 0.95
+                    : (resizeMouse.containsMouse ? 0.80 : (hoverHandler.hovered ? 0.56 : 0.38))
 
                 Behavior on width { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
                 Behavior on opacity { NumberAnimation { duration: 140 } }
