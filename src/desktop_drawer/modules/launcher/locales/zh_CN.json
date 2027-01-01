@@ -7,6 +7,9 @@
   "launcher.default.6": "画图",
   "launcher.default.7": "用户目录",
   "launcher.default.8": "项目主页",
+  "launcher.default.linux.files": "文件管理器",
+  "launcher.default.linux.terminal": "终端",
+  "launcher.default.linux.issues": "问题反馈",
   "launcher.brokenBadge": "已失效",
   "launcher.empty": "将桌面图标或快捷方式拖到此处即可固定",
   "launcher.dropToPin": "松开以固定到启动器",
@@ -36,7 +39,7 @@
   "launcher.settings.listTitle": "快捷条目列表",
   "launcher.settings.add": "新增磁贴",
   "launcher.settings.labelPlaceholder": "显示名称",
-  "launcher.settings.targetPlaceholder": "文件路径 / .lnk / 文件夹 / https:// 网址 / 系统命令",
+"launcher.settings.targetPlaceholder": "文件路径 / .desktop 快捷方式 / 文件夹 / https:// 网址 / 命令",
   "launcher.settings.valid": "可用",
   "launcher.settings.invalid": "目标失效",
   "launcher.settings.newLabel": "新快捷方式"

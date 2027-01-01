@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ctypes
-from pathlib import Path
+import os
 import sys
 
 from PySide6.QtCore import QTimer
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication
 
 from desktop_drawer.contracts.storage import StorageRoots
 from desktop_drawer.host.manager import HostManager
+from desktop_drawer.utils.app_paths import bootstrap_user_data, resolve_app_paths
 from desktop_drawer.utils.assets import (
     apply_app_font,
     load_app_icon,
@@ -36,13 +37,6 @@ from desktop_drawer.window.tray import TrayIcon
 _WINDOWS_APP_ID = "DeskDrawer.DesktopDrawer.App"
 
 
-def _resolve_app_root() -> Path:
-    """返回应用根目录：PyInstaller 冻结版取 exe 所在目录，源码版取仓库根目录。"""
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parents[2]
-
-
 def _set_windows_app_id() -> None:
     """为 Windows 进程设置独立 AppUserModelID，避免任务栏与托盘被归并到 python.exe。"""
     if sys.platform != "win32":
@@ -55,11 +49,21 @@ def _set_windows_app_id() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv if argv is None else argv)
-    app_root = _resolve_app_root()
+    paths = resolve_app_paths()
+    bootstrap_user_data(paths)
+    # Linux：若当前是 Wayland 会话且存在 XWayland，则强制走 xcb，
+    # 以保留无框贴边、窗口 mask 与依赖 X11 的窗口层级行为；纯 Wayland 仍走原生。
+    if (
+        sys.platform.startswith("linux")
+        and not os.environ.get("QT_QPA_PLATFORM")
+        and os.environ.get("XDG_SESSION_TYPE", "").strip().lower() == "wayland"
+        and os.environ.get("DISPLAY")
+    ):
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
     roots = StorageRoots(
-        data_root=app_root / "data",
-        cache_root=app_root / ".cache",
-        logs_root=app_root / "logs",
+        data_root=paths.data_root,
+        cache_root=paths.cache_root,
+        logs_root=paths.logs_root,
     )
 
     # 单实例防多开：已有实例运行时唤醒旧实例并立即退出；重启链路携带 --restarting 时短暂等待旧进程退出
@@ -81,6 +85,10 @@ def main(argv: list[str] | None = None) -> int:
         app.setApplicationDisplayName("DeskDrawer")
         app.setOrganizationName("DeskDrawer")
         app.setQuitOnLastWindowClosed(False)
+        try:
+            app.setDesktopFileName("deskdrawer")
+        except Exception:
+            pass
 
         app_icon = load_app_icon()
         if not app_icon.isNull():
@@ -88,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
 
         loaded_fonts = register_bundled_fonts()
 
-        host = HostManager(roots)
+        host = HostManager(roots, third_party_plugin_dir=paths.plugin_root)
         try:
             host.third_party_plugin_dir.mkdir(parents=True, exist_ok=True)
         except OSError:

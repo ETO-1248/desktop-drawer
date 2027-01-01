@@ -122,7 +122,7 @@
   "settings.general.screenPrimary": "主显示器",
   "settings.general.systemSection": "系统与启动",
   "settings.general.autoStart": "开机自启动",
-  "settings.general.autoStartDesc": "登录 Windows 时自动在后台启动 DeskDrawer",
+  "settings.general.autoStartDesc": "登录系统时自动在后台启动 DeskDrawer",
   "settings.general.safeMode": "安全模式",
   "settings.general.safeModeDesc": "屏蔽一切影响正常使用的报错弹窗，异常时静默重启；若重启失败则直接结束进程",
   "settings.general.logsSection": "日志与诊断",

@@ -15,7 +15,7 @@ from desktop_drawer.contracts.plugin import (
     SizeHint,
 )
 
-from .model import normalize_launcher_config
+from .model import localized_default_items, normalize_launcher_config
 
 _MODULE_DIR = Path(__file__).resolve().parent
 
@@ -37,7 +37,7 @@ class LauncherPlugin:
                 max_height=300,
                 resizable=True,
             ),
-            description="紧凑 4×2 磁贴启动器，支持文件、文件夹、.lnk/.url、网址与系统命令及失效检测。",
+            description="紧凑 4×2 磁贴启动器，支持文件、文件夹、.desktop/.lnk/.url、网址与系统命令及失效检测。",
         )
         self._ctx: HostContext | None = None
         self._bridge: Any = None
@@ -50,16 +50,7 @@ class LauncherPlugin:
 
     def on_mount(self, ctx: HostContext) -> None:
         self._ctx = ctx
-        defaults = [
-            {"id": "tile-1", "label": ctx.tr("launcher.default.1"), "target": "explorer.exe", "icon_override": ""},
-            {"id": "tile-2", "label": ctx.tr("launcher.default.2"), "target": "ms-settings:", "icon_override": ""},
-            {"id": "tile-3", "label": ctx.tr("launcher.default.3"), "target": "taskmgr.exe", "icon_override": ""},
-            {"id": "tile-4", "label": ctx.tr("launcher.default.4"), "target": "calc.exe", "icon_override": ""},
-            {"id": "tile-5", "label": ctx.tr("launcher.default.5"), "target": "notepad.exe", "icon_override": ""},
-            {"id": "tile-6", "label": ctx.tr("launcher.default.6"), "target": "mspaint.exe", "icon_override": ""},
-            {"id": "tile-7", "label": ctx.tr("launcher.default.7"), "target": "~", "icon_override": ""},
-            {"id": "tile-8", "label": ctx.tr("launcher.default.8"), "target": "https://github.com/ETO-1248/desktop-drawer", "icon_override": ""},
-        ]
+        defaults = localized_default_items(ctx.tr)
         self._draft_fallback = normalize_launcher_config(ctx.get_config(), default_items=defaults)
         self._unsubscribers.append(
             ctx.subscribe_event("language_changed", self._on_language_changed)
