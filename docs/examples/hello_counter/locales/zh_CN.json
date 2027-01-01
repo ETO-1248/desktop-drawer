@@ -1,0 +1,8 @@
+{
+  "hello.defaultNote": "欢迎使用第三方插件示例",
+  "hello.add": "+1 计数",
+  "hello.reset": "归零",
+  "hello.settings.noteTitle": "展示文案",
+  "hello.settings.noteDesc": "显示在示例计数器卡片顶部",
+  "hello.settings.notePlaceholder": "输入展示文字"
+}

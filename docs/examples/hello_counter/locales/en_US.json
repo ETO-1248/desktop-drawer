@@ -1,0 +1,8 @@
+{
+  "hello.defaultNote": "Welcome to the third-party plugin example",
+  "hello.add": "+1",
+  "hello.reset": "Reset",
+  "hello.settings.noteTitle": "Display note",
+  "hello.settings.noteDesc": "Shown at the top of the counter card",
+  "hello.settings.notePlaceholder": "Enter display text"
+}

@@ -4,7 +4,7 @@
 
 基于 **Python 3.11+ / PySide6 / RinUI**，采用**无外框、每卡独立抽屉**与全组件独立子包设计，支持单卡独立收起与行为控制、换序（`↑`/`↓`）、高度调整、独立大型设置窗口（总控）、单插件错误隔离与原子存盘。
 
-> **当前状态**：Windows 桌面版主要功能已落地——右侧无框抽屉主窗口、独立总控设置窗口、RinUI 托盘菜单、7 个官方组件（`clock` / `dday` / `news` / `schedule` / `banner` / `launcher` / `weather`）、4 种语言（`zh_CN` / `zh_TW` / `en_US` / `ja_JP`）、主题与全局字体、NTP 校时、开机自启、日志控制、教学安全模式、关于页与更新检查、原子持久化与 Schema 迁移。**背景层 Z-order 驻留、多屏/DPI 重算与第三方插件的管理/墓碑清理入口仍在规划中**。详见 [`ARCHITECTURE.md`](./ARCHITECTURE.md) 与 [`docs/handover-notes.md`](./docs/handover-notes.md)。
+> **当前状态（`v0.1.0-beta.1`）**：Windows 桌面版主要功能已落地——右侧无框抽屉主窗口、独立总控设置窗口、RinUI 托盘菜单、7 个官方组件（`clock` / `dday` / `news` / `schedule` / `banner` / `launcher` / `weather`）、**第三方插件完整加载链路（扫描、校验、挂载、卡片注册、布局与墓碑持久化、可选总控设置页）**、4 种语言（`zh_CN` / `zh_TW` / `en_US` / `ja_JP`）、主题与全局字体、NTP 校时、开机自启、日志控制、教学安全模式、关于页与更新检查、原子持久化与 Schema 迁移。**背景层 Z-order 驻留、多屏/DPI 重算，以及第三方插件的管理/启用禁用 UI、墓碑清理 UI、热重载、权限沙箱与 Linux 适配仍在规划中**。详见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)、[`docs/plugins.md`](./docs/plugins.md) 与 [`docs/handover-notes.md`](./docs/handover-notes.md)。
 
 ## 平台支持
 
@@ -73,17 +73,20 @@ desktop-drawer/
 ├── THIRD_PARTY_NOTICES.md     # 第三方依赖与协议声明
 ├── LICENSE                    # MIT
 ├── docs/
+│   ├── examples/hello_counter/# 最小第三方插件示例（DrawerPlugin + ConfigurablePlugin）
+│   ├── plugins.md             # 第三方插件开发与接入指南
 │   ├── handover-notes.md      # 落地与交接风险提醒
 │   └── rinui-notes.md         # RinUI 用法速查与边界约定（活文档）
 ├── data/                      # 统一用户配置目录（随仓库附默认配置，运行时原子更新）
 │   ├── layout.json            # slot_order、尺寸覆写、逐抽屉独立行为与墓碑状态
 │   ├── settings.json          # 全局配置（语言、主题、字体、NTP、自启、安全模式、更新等）
 │   └── modules/<mod_id>/config.json    # 官方组件配置（7 个模块各一份）
-├── tests/                     # unittest 用例（当前 42 项）
+├── tests/                     # unittest 用例
 │   ├── test_clock_module.py
 │   ├── test_official_modules.py
 │   ├── test_platform_and_features.py
-│   └── test_schedule_and_weather.py
+│   ├── test_schedule_and_weather.py
+│   └── test_third_party_plugins.py
 └── src/desktop_drawer/
     ├── __init__.py / __main__.py / app.py   # 包信息、模块入口、应用装配入口
     ├── assets/                # HarmonyOS Sans 字体与 DR / GitHub 图标
@@ -106,10 +109,11 @@ desktop-drawer/
         └── weather/           # 天气（model.py 内置多源解析、widget.py 桥接）
 ```
 
-> `.cache/` 与 `logs/` 是运行时产物（不入 Git）。第三方插件目录 `Plugin/` 与配置目录 `data/plugins/` 默认不存在，放入插件后由宿主自动识别/创建。
+> `.cache/` 与 `logs/` 是运行时产物（不入 Git）。第三方插件目录 `Plugin/` 与配置目录 `data/plugins/` 默认不存在，放入插件后由宿主自动识别/创建，详见 [`docs/plugins.md`](./docs/plugins.md)。
 
 ## 文档导航
 
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md)：完整架构契约、独立子包规范、存储约定、已落地能力与后续规划。
+- [`docs/plugins.md`](./docs/plugins.md)：第三方插件开发指南与 [`docs/examples/hello_counter/`](./docs/examples/hello_counter/) 示例说明。
 - [`docs/handover-notes.md`](./docs/handover-notes.md)：UI 栈桥接、插件防阻塞、配置冲突与多屏 DPI 等落地风险提醒。
 - [`docs/rinui-notes.md`](./docs/rinui-notes.md)：RinUI 用法速查与边界约定。

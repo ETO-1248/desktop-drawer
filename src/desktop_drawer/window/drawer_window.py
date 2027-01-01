@@ -17,12 +17,13 @@ from PySide6.QtCore import Property, QObject, QRect, Qt, QTimer, QUrl, Signal, S
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QRegion
 from RinUI import RinUIWindow
 
-from desktop_drawer.contracts.plugin import DrawerView
+from desktop_drawer.contracts.plugin import DrawerView, PluginSource
 from desktop_drawer.contracts.storage import (
     DrawerBehaviorConfig,
     LayoutState,
     SaveSource,
     TombstoneEntry,
+    TombstoneReason,
 )
 from desktop_drawer.host.container import PluginContainer
 from desktop_drawer.host.context import EventBus, HostContextImpl
@@ -207,6 +208,7 @@ class DrawerUiController(QObject):
                 {
                     "id": card_id,
                     "title": title,
+                    "source": PluginSource.OFFICIAL.value,
                     "height": preferred,
                     "minHeight": min_height,
                     "maxHeight": max_height,
@@ -223,8 +225,8 @@ class DrawerUiController(QObject):
         self._ntp_timer.timeout.connect(self._on_ntp_timer)
 
         if self._host is not None:
-            self._load_from_host()
-            self._mount_discovered_plugins()
+            loaded_layout = self._load_from_host()
+            self._mount_discovered_plugins(loaded_layout)
 
         self._apply_effective_font()
         self._update_ntp_timer()
@@ -485,16 +487,23 @@ class DrawerUiController(QObject):
             except Exception:
                 pass
 
-    def _mount_discovered_plugins(self) -> None:
+    def _mount_discovered_plugins(self, loaded_layout: LayoutState | None = None) -> None:
         if self._host is None:
             return
+        official_ids = {card_id for card_id, *_rest in _DEFAULT_CARDS}
         scan = self._host.scan()
         self._host.register_locales(self._i18n, scan)
+        mounted_third_party_ids: set[str] = set()
+        mount_tombstones: list[TombstoneEntry] = []
+
         for discovered in scan.plugins:
             cid = discovered.manifest.id
+            source = discovered.manifest.source
+            if cid in self._containers:
+                continue
             ctx = HostContextImpl(
                 plugin_id=cid,
-                source=discovered.manifest.source,
+                source=source,
                 roots=self._host.roots,
                 locale_manager=self._i18n,
                 event_bus=self._event_bus,
@@ -503,8 +512,25 @@ class DrawerUiController(QObject):
             container = PluginContainer(plugin=discovered.plugin, context=ctx)
             content_view = container.mount_content()
             if not isinstance(content_view, DrawerView):
-                logger.warning("模块 %s 挂载失败，保留占位展示: %s", cid, content_view)
+                if source is PluginSource.THIRD_PARTY:
+                    fault_msg = (
+                        container.last_fault.message
+                        if container.last_fault is not None
+                        else str(content_view)
+                    )
+                    logger.warning("第三方插件 %s 挂载失败，不生成卡片: %s", cid, fault_msg)
+                    mount_tombstones.append(
+                        TombstoneEntry(
+                            plugin_id=cid,
+                            source=PluginSource.THIRD_PARTY,
+                            reason=TombstoneReason.LOAD_ERROR,
+                            detail=f"挂载失败: {fault_msg}",
+                        )
+                    )
+                else:
+                    logger.warning("模块 %s 挂载失败，保留占位展示: %s", cid, content_view)
                 continue
+
             self._containers[cid] = container
             self._content_views[cid] = content_view
             self._attach_bridge(content_view.bridge)
@@ -515,13 +541,99 @@ class DrawerUiController(QObject):
                 if settings_view.bridge is not content_view.bridge:
                     self._attach_bridge(settings_view.bridge)
 
+            raw_override = self._loaded_size_overrides.get(cid)
+            min_h, target_h, max_h = container.effective_height_range(raw_override)
             card = self._find(cid)
             if card is not None:
-                raw_override = self._loaded_size_overrides.get(cid)
-                min_h, target_h, max_h = container.effective_height_range(raw_override)
                 card["minHeight"] = min_h
                 card["maxHeight"] = max_h
                 card["height"] = target_h
+            elif source is PluginSource.THIRD_PARTY:
+                self._cards.append(
+                    {
+                        "id": cid,
+                        "title": discovered.manifest.name or cid,
+                        "source": source.value,
+                        "height": target_h,
+                        "minHeight": min_h,
+                        "maxHeight": max_h,
+                        "folded": False,
+                        "hidden": False,
+                        **_default_behavior(),
+                    }
+                )
+            if source is PluginSource.THIRD_PARTY:
+                mounted_third_party_ids.add(cid)
+
+        # 第三方卡片注册完毕后重新应用持久化布局，确保 slot_order / hidden_slots / size_overrides / drawer_behaviors 生效
+        if loaded_layout is not None:
+            self._apply_layout(loaded_layout)
+
+        self._reconcile_tombstones(
+            scan_tombstones=list(scan.tombstones.values()),
+            mount_tombstones=mount_tombstones,
+            mounted_third_party_ids=mounted_third_party_ids,
+            official_ids=official_ids,
+            loaded_layout=loaded_layout,
+        )
+
+    def _reconcile_tombstones(
+        self,
+        *,
+        scan_tombstones: list[TombstoneEntry],
+        mount_tombstones: list[TombstoneEntry],
+        mounted_third_party_ids: set[str],
+        official_ids: set[str],
+        loaded_layout: LayoutState | None,
+    ) -> None:
+        """合并扫描/挂载期墓碑、清除已修复第三方插件的旧墓碑，并在有变更时安全落盘。"""
+        before = dict(self._layout_tombstones)
+
+        # 1. 已修复并成功挂载的第三方插件：清除它自己的旧墓碑（仅 third_party 来源）
+        if mounted_third_party_ids:
+            for key, entry in list(self._layout_tombstones.items()):
+                if (
+                    entry.source is PluginSource.THIRD_PARTY
+                    and entry.plugin_id in mounted_third_party_ids
+                ):
+                    self._layout_tombstones.pop(key, None)
+
+        # 2. 合并本次扫描与挂载产生的墓碑；第三方与官方 ID 冲突时使用独立命名空间键，绝不覆盖官方记录
+        for entry in [*scan_tombstones, *mount_tombstones]:
+            if entry.source is PluginSource.THIRD_PARTY:
+                existing = self._layout_tombstones.get(entry.plugin_id)
+                if entry.plugin_id in official_ids or (
+                    existing is not None and existing.source is PluginSource.OFFICIAL
+                ):
+                    key = f"{PluginSource.THIRD_PARTY.value}:{entry.plugin_id}"
+                else:
+                    key = entry.plugin_id
+                self._layout_tombstones[key] = entry
+            elif entry.plugin_id not in self._containers:
+                self._layout_tombstones[entry.plugin_id] = entry
+
+        if self._layout_tombstones == before or self._host is None:
+            return
+
+        # 3. 将墓碑变更原子写回 layout.json（保留磁盘上原有布局字段，异常不阻断启动）
+        try:
+            base = loaded_layout if loaded_layout is not None else self._build_layout()
+            persisted = LayoutState(
+                schema_version=base.schema_version,
+                slot_order=list(base.slot_order),
+                hidden_slots=list(base.hidden_slots),
+                drawer_anchor=base.drawer_anchor,
+                size_overrides=dict(base.size_overrides),
+                tombstones=dict(self._layout_tombstones),
+                drawer_behaviors=dict(base.drawer_behaviors),
+            )
+            result = self._host.save_layout(
+                persisted, source=SaveSource.MIGRATION, immediate=True
+            )
+            if not result.ok:
+                logger.warning("墓碑写回 layout.json 失败: %s", result.message)
+        except Exception as exc:
+            logger.warning("墓碑写回 layout.json 异常: %s", exc)
 
     # ---------- 持久化快照 ----------
     def _module_drafts_snapshot(self) -> dict[str, dict[str, Any]]:
@@ -622,9 +734,9 @@ class DrawerUiController(QObject):
         self._apply_effective_font()
         self._update_ntp_timer()
 
-    def _load_from_host(self) -> None:
+    def _load_from_host(self) -> LayoutState | None:
         if self._host is None:
-            return
+            return None
         settings = self._host.load_settings()
         self._host_settings = dict(settings)
         self._apply_settings_dict(settings)
@@ -634,6 +746,7 @@ class DrawerUiController(QObject):
             str(k): int(v) for k, v in layout.size_overrides.items()
         }
         self._apply_layout(layout)
+        return layout
 
     def _apply_layout(self, layout: LayoutState) -> None:
         by_id = {card["id"]: card for card in self._cards}

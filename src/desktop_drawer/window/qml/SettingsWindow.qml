@@ -55,7 +55,7 @@ FluentWindow {
         for (let i = 0; i < ids.length; ++i) {
             const cid = ids[i]
             drawerSubItems.push({
-                title: ctrl.strings["module." + cid] || cid,
+                title: cardTitle(cid),
                 page: drawerPageUrl(cid),
                 icon: moduleIconName(cid)
             })
@@ -145,6 +145,16 @@ FluentWindow {
                 return cards[i]
         }
         return null
+    }
+
+    function cardTitle(cardId) {
+        if (!cardId)
+            return ""
+        const localized = ctrl.strings["module." + cardId]
+        if (localized)
+            return localized
+        const card = findCardData(cardId)
+        return (card && card.title) ? card.title : cardId
     }
 
     property string lastVisitedPage: ""

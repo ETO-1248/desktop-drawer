@@ -77,7 +77,11 @@ FluentPage {
         }
     }
 
-    title: ctrl.strings["module." + targetCardId] || targetCardId
+    title: page.hostWin ? page.hostWin.cardTitle(targetCardId) : (ctrl.strings["module." + targetCardId] || targetCardId)
+    readonly property string cardSource: {
+        const card = (page.hostWin && page.targetCardId) ? page.hostWin.findCardData(page.targetCardId) : null
+        return (card && card.source) ? card.source : "official"
+    }
     horizontalPadding: 36
     spacing: 16
 
@@ -176,7 +180,7 @@ FluentPage {
             title: page.folded
                 ? (ctrl.strings["drawer.foldedBadge"] || "Folded")
                 : (ctrl.strings["drawer.fold"] || "Fold")
-            description: "data/modules/" + page.targetCardId + "/config.json"
+            description: (page.cardSource === "third_party" ? "data/plugins/" : "data/modules/") + page.targetCardId + "/config.json"
 
             Button {
                 text: page.folded

@@ -10,7 +10,7 @@ import subprocess
 from typing import Any
 from urllib.request import Request, urlopen
 
-APP_VERSION = "0.1.0-alpha.1"
+APP_VERSION = "0.1.0-beta.1"
 GITHUB_REPO_OWNER = "ETO-1248"
 GITHUB_REPO_NAME = "desktop-drawer"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}"
