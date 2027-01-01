@@ -192,9 +192,12 @@ Item {
 
             onLoaded: {
                 if (item) {
-                    item.bridge = Qt.binding(function() { return root.contentBridge })
-                    item.colors = Qt.binding(function() { return root.colors })
-                    item.translations = Qt.binding(function() { return root.translations })
+                    if ("bridge" in item)
+                        item.bridge = Qt.binding(function() { return root.contentBridge })
+                    if ("colors" in item)
+                        item.colors = Qt.binding(function() { return root.colors })
+                    if ("translations" in item)
+                        item.translations = Qt.binding(function() { return root.translations })
                 }
             }
         }

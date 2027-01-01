@@ -202,7 +202,7 @@ Item {
                         running: root.visible
                             && root.overflowMode === "scroll"
                             && marqueeClip.shouldScroll
-                        paused: bannerHover.hovered
+                        paused: running && bannerHover.hovered
                         loops: Animation.Infinite
 
                         PauseAnimation { duration: 1100 }
