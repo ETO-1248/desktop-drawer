@@ -44,17 +44,17 @@ Item {
     Item {
         id: schedArea
         anchors.fill: parent
-        anchors.leftMargin: 12
+        anchors.leftMargin: 0
         anchors.rightMargin: 20
-        anchors.topMargin: 6
-        anchors.bottomMargin: 8
+        anchors.topMargin: 0
+        anchors.bottomMargin: 0
 
         readonly property int subjectSize: Math.max(13, Math.min(17, Math.round(height * 0.11)))
         readonly property int currentSubjectSize: subjectSize + 2
         readonly property int baseRowHeight: Math.max(22, subjectSize + 6)
         readonly property int currentRowHeight: Math.max(26, currentSubjectSize + 8)
 
-        // 顶部课表信息行（空间足够时显示，提亮可读性）
+        // 顶部课表信息行（空间足够时显示，靠最左对齐）
         Text {
             id: headerLabel
             visible: schedArea.height >= 88 && root.headerText !== ""
@@ -104,6 +104,7 @@ Item {
 
             Column {
                 id: schedColumn
+                x: 0
                 width: schedFlick.width
                 y: schedFlick.contentHeight > schedFlick.height + 1
                     ? 0
@@ -153,11 +154,11 @@ Item {
                             }
                         }
 
-                        // 左侧紧凑时间 / 全天胶囊
+                        // 左侧紧凑时间 / 全天胶囊（贴最左侧）
                         Rectangle {
                             id: timeChip
                             anchors.left: parent.left
-                            anchors.leftMargin: isCurrent ? 6 : 0
+                            anchors.leftMargin: isCurrent ? 5 : 0
                             anchors.verticalCenter: parent.verticalCenter
                             width: 42
                             height: isCurrent ? 20 : 18
