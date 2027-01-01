@@ -158,5 +158,6 @@
   "tray.openSettings": "設定を開く",
   "tray.foldAll": "すべて折りたたむ",
   "tray.expandAll": "すべて展開",
+  "tray.restart": "再起動",
   "tray.quit": "終了"
 }

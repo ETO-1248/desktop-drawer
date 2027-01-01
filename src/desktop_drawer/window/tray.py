@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+import subprocess
 import sys
 from typing import Any
 
@@ -32,6 +33,27 @@ def _diag(msg: str) -> None:
         print(f"[DeskDrawer Tray] {msg}", file=sys.stderr, flush=True)
     except Exception:
         pass
+
+
+def build_restart_argv() -> list[str]:
+    """构造用于重启当前 DeskDrawer 进程的命令行参数。"""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, *sys.argv[1:]]
+    return [sys.executable, "-m", "desktop_drawer.app", *sys.argv[1:]]
+
+
+def _restart_current_app(app: QApplication) -> None:
+    """拉起新实例并优雅退出当前进程。"""
+    argv = build_restart_argv()
+    kwargs: dict[str, Any] = {"close_fds": True}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    try:
+        subprocess.Popen(argv, **kwargs)
+    except Exception as exc:
+        _diag(f"重启进程失败 ({argv}): {exc!r}")
+        return
+    app.quit()
 
 
 def _warn_if_windows_low_integrity() -> None:
@@ -116,15 +138,27 @@ class _RinTrayMenu(QObject):
         self._controller.openSettings("")
 
     @Slot()
+    def expandAll(self) -> None:
+        self._controller.expandAll()
+
+    @Slot()
+    def foldAll(self) -> None:
+        self._controller.foldAll()
+
+    @Slot()
+    def restartApp(self) -> None:
+        _restart_current_app(self._app)
+
+    @Slot()
     def quitApp(self) -> None:
         self._app.quit()
 
     def show_at(self, global_pos: QPoint) -> None:
         if self._root is None:
             return
-        shadow_pad = int(self._root.property("shadowPad") or 16)
-        width = max(int(self._root.width()), 196)
-        height = max(int(self._root.height()), 114)
+        shadow_pad = int(self._root.property("shadowPad") or 12)
+        width = max(int(self._root.width()), 192)
+        height = max(int(self._root.height()), 214)
         screen = QGuiApplication.screenAt(global_pos) or QGuiApplication.primaryScreen()
         if screen is not None:
             geom = screen.geometry()
@@ -235,6 +269,13 @@ class TrayIcon(QObject):
         open_act = menu.addAction(strings.get("tray.openSettings", "打开设置"))
         open_act.triggered.connect(lambda _checked=False: self._controller.openSettings(""))
         menu.addSeparator()
+        expand_act = menu.addAction(strings.get("tray.expandAll", "一键展开"))
+        expand_act.triggered.connect(lambda _checked=False: self._controller.expandAll())
+        fold_act = menu.addAction(strings.get("tray.foldAll", "一键收起"))
+        fold_act.triggered.connect(lambda _checked=False: self._controller.foldAll())
+        menu.addSeparator()
+        restart_act = menu.addAction(strings.get("tray.restart", "重新启动"))
+        restart_act.triggered.connect(lambda _checked=False: _restart_current_app(self._app))
         quit_act = menu.addAction(strings.get("tray.quit", "退出程序"))
         quit_act.triggered.connect(lambda _checked=False: self._app.quit())
         return menu

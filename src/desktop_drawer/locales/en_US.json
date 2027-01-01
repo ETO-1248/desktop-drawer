@@ -158,5 +158,6 @@
   "tray.openSettings": "Open Settings",
   "tray.foldAll": "Fold All Drawers",
   "tray.expandAll": "Expand All Drawers",
+  "tray.restart": "Restart",
   "tray.quit": "Quit"
 }

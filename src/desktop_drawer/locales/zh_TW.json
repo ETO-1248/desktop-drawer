@@ -156,7 +156,8 @@
   "settings.filter.hidden": "已隱藏",
   "settings.filter.auto": "自動收起",
   "tray.openSettings": "開啟設定",
-  "tray.foldAll": "全部收起抽屜",
-  "tray.expandAll": "全部展開抽屜",
+  "tray.foldAll": "一鍵收起",
+  "tray.expandAll": "一鍵展開",
+  "tray.restart": "重新啟動",
   "tray.quit": "結束程式"
 }
