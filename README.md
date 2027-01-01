@@ -2,9 +2,15 @@
 
 面向教学大屏与 PC 桌面的非侵入式右侧边栏抽屉。
 
-基于 **Python 3.11+ / PySide6 / RinUI**，采用**无外框、每卡独立抽屉**与全组件独立子包设计，支持单卡独立收起与行为控制、拖拽换序、高度调整、独立大型设置窗口（总控）、单插件错误隔离与原子存盘。
+基于 **Python 3.11+ / PySide6 / RinUI**，采用**无外框、每卡独立抽屉**与全组件独立子包设计，支持单卡独立收起与行为控制、换序（`↑`/`↓`）、高度调整、独立大型设置窗口（总控）、单插件错误隔离与原子存盘。
 
-> **当前状态**：架构契约（v4）与核心契约/容器/持久化骨架已落地，视图契约已锁定为 **QML-first**（`DrawerView(qml_path, bridge)`）；`utils/i18n.py` 与中英文词条、`host/manager.py` 最小内核（子包扫描/Manifest 校验/墓碑/layout 与 settings 原子持久化）已落地；右侧抽屉主窗口、独立总控设置窗口（RinUI 控件）、系统托盘与主题/语言切换已接入，主窗口控制器已接 `HostManager` 持久层，卡片内容暂用演示占位。其余工具层、Z-order/多屏/DPI 与官方组件子包按阶段继续。详情见 [`ARCHITECTURE.md`](./ARCHITECTURE.md) 与 [`docs/handover-notes.md`](./docs/handover-notes.md)。
+> **当前状态**：Windows 桌面版主要功能已落地——右侧无框抽屉主窗口、独立总控设置窗口、RinUI 托盘菜单、7 个官方组件（`clock` / `dday` / `news` / `schedule` / `banner` / `launcher` / `weather`）、4 种语言（`zh_CN` / `zh_TW` / `en_US` / `ja_JP`）、主题与全局字体、NTP 校时、开机自启、日志控制、教学安全模式、关于页与更新检查、原子持久化与 Schema 迁移。**背景层 Z-order 驻留、多屏/DPI 重算与第三方插件的管理/墓碑清理入口仍在规划中**。详见 [`ARCHITECTURE.md`](./ARCHITECTURE.md) 与 [`docs/handover-notes.md`](./docs/handover-notes.md)。
+
+## 平台支持
+
+- 当前仅面向 **Windows 10/11 x64**（开发验证环境：Windows x64 / Python 3.14.0 / PySide6 6.12.1 / RinUI 0.5.0）。
+- 依赖 Windows 专属能力的部分：启动器的 `.lnk` / `.url` 解析与 Win32 图标提取、开机自启（注册表 Run 键）、安全模式的系统错误弹窗抑制与静默重启、托盘低完整性（UIPI）检测。
+- **Linux / macOS 尚未适配**：Qt/QML 与核心模块本身基本跨平台，但启动器、自启动与窗口层级需要单独实现；未验证的平台不在当前支持范围内。
 
 ## 本地开发环境
 
@@ -18,75 +24,92 @@
 # 在仓库根目录执行（PowerShell）
 python -m venv ..\.venv
 ..\.venv\Scripts\python -m pip install -e ".[dev]"
-# 验收测试位于仓库外的工作区同级 tests\ 目录（不随仓库分发）
-..\.venv\Scripts\python -m pytest ..\tests
+
+# 运行测试（tests/ 位于仓库内）
+..\.venv\Scripts\python -m pytest tests -q
 # 受限沙箱中如遇 pytest 缓存临时目录权限告警，可追加 -p no:cacheprovider
 
-# 运行 DeskDrawer（右侧抽屉主窗口 + 独立总控 + 系统托盘）
+# 启动 DeskDrawer（右侧抽屉主窗口 + 独立总控 + 系统托盘）
 ..\.venv\Scripts\python -m desktop_drawer.app
+# 等价的模块入口：..\.venv\Scripts\python -m desktop_drawer
 ```
 
 ## 核心特性
 
-- **无外框独立抽屉与非侵入停靠**：不包裹厚重外框底板或总标题栏，圆角卡片直接浮在右侧桌面壁纸上，空白处支持穿透；整列抽屉可统一靠桌面顶部或底部，**默认靠底**；默认驻留在背景/桌面侧层（全屏与普通窗口之下），不长期抢占 `AlwaysOnTop`，支持多屏与 DPI 变化重算贴边坐标。
-- **逐抽屉独立行为控制**：**每张卡片即一个独立抽屉**——右上角固定精简 `>` 按钮，点击或右滑仅将该卡片收起为原槽位的右边缘小标签（支持点击/左滑单独拉回），静止态保持极简，悬停显露换序/详情/行为设置/调高把手；**`auto_collapse`（默认关闭）、延迟时间、`allow_swipe`、滑动阈值与防误触死区均按单个抽屉 ID 独立配置**，托盘与总控保留“全部收起/全部展开”。
-- **集中式总控设置窗口**：通过系统托盘调起独立左侧大圆角设置窗口，覆盖**逐抽屉独立行为**与官方模块全部设置（含界面语言、主题与 NTP 校时）；支持显式保存按钮与 `Ctrl+S` 快捷键，未保存草稿具备防丢失提示；提供低优先级外部文本编辑器打开 `config.json` 兜底（绝不静默覆盖未保存草稿）。
-- **多语言支持（i18n）**：核心与各组件子包分别维护 `locales/<lang>.json`（首发 `zh_CN` / `en_US` 基线，按命名空间隔离，支持 `auto` 跟随系统、安全回退链与 `language_changed` 热切换广播）。
+- **无外框独立抽屉**：不包裹外框底板或总标题栏，圆角卡片直接浮在桌面上；窗口透明无边框，并通过区域 mask 只让卡片与边缘标签接收鼠标，其余区域不拦截点击。整列抽屉可统一靠桌面顶部或底部，**默认靠底**。当前贴边坐标按主屏可用区域计算；**背景层驻留与多屏/DPI 变化重算尚未实现**。
+- **逐抽屉独立行为控制**：**每张卡片即一个独立抽屉**——右上角固定精简 `>` 按钮，点击或右滑仅将该卡片收起为原槽位的右边缘小标签（支持点击/左滑单独拉回），静止态保持极简，悬停显露换序（`↑`/`↓`）、行为设置（齿轮）与底边调高把手（最底部可见卡片的把手移到顶部居中）；**`auto_collapse`（默认关闭）、延迟时间、`allow_swipe`、滑动阈值与防误触死区均按单个抽屉 ID 独立配置**，托盘与总控保留“全部收起 / 全部展开”。
+- **集中式总控设置窗口**：通过系统托盘或卡片悬停齿轮调起独立设置窗口，基于 RinUI `FluentWindow` + 左侧导航，包含：
+  - **抽屉**：批量展开/收起、按可见/隐藏/自动收起筛选、逐抽屉进入详情页（模块设置 + 隐藏/折叠 + 自动收起、延迟、滑动开关、阈值与死区）；
+  - **时间与校时**：本地时间 / NTP 时间来源、服务器、自动同步周期与时区偏移（只计算应用内偏移，**绝不修改操作系统时钟**）；
+  - **通用**：界面语言、主题（auto/light/dark）、全局应用字体、列停靠方向、开机自启、教学安全模式、日志开关与清理；
+  - **关于**：版本 / Commit / 运行环境信息、GitHub 仓库与 Issues 入口、MIT 许可证查看、第三方组件声明、更新通道（Release / Main）与检查更新。
+  - 提供显式保存按钮与 `Ctrl+S`、丢弃草稿（Discard）、未保存修改提示与同屏最多 3 条的 Toast 提示；语言/主题先实时作用于当前会话，保存后持久化。
+- **多语言支持（i18n）**：核心与各组件子包分别维护 `locales/<lang>.json`（内置 **`zh_CN` / `zh_TW` / `en_US` / `ja_JP`**，按命名空间隔离，支持 `auto` 跟随系统、安全回退链与即时热切换广播，保存后持久化）。
 - **全组件独立子包与物理隔离**：
-  - 官方内置模块：`src/desktop_drawer/modules/<mod_id>/`（统一含 `__init__.py`、`plugin.py`（导出 `create_plugin()`）、`widget.py`（Python 桥接）、`widget.qml`（内容视图），支持可选 `locales/` 与按需拆分业务文件）
-  - 第三方插件：`Plugin/<plugin_id>/`（统一要求 `plugin.py` 入口与 `create_plugin()`，支持可选 `widget.qml` 与 `locales/`；散落单文件、缺入口或重名冲突在扫描期拒载并记入墓碑）
-  - 错误边界与生命周期容器（`host/container.py`），单个组件异常不会拖垮其他抽屉；网络与重 IO 禁阻主线程。
-- **原子持久化与数据隔离**：用户配置统一存放在 `data/` 下，走防抖 + 临时文件 + `fsync` + `os.replace` 原子写入，损坏自动留存 `.bak` 回退，支持链式 Schema 迁移；缓存与日志分离到 `.cache/` 与 `logs/`。
+  - 官方内置模块：`src/desktop_drawer/modules/<mod_id>/`（统一含 `__init__.py`、`plugin.py`（导出 `create_plugin()`）、`widget.py`（Python 桥接）、`widget.qml`（内容视图）、`settings.qml`（总控设置页），并按需包含 `model.py` 等业务文件与 `locales/`）
+  - 第三方插件：`Plugin/<plugin_id>/`（可选目录，不存在时自动跳过；要求 `plugin.py` 入口与 `create_plugin()`，支持可选 `widget.qml` 与 `locales/`；散落单文件、缺入口或重名冲突在扫描期拒载并记入墓碑）
+  - 错误边界与生命周期容器（`host/container.py`），单个组件异常不会拖垮其他抽屉；网络与重 IO 走后台线程，不阻塞 UI。
+- **原子持久化与配置隔离**：用户配置统一存放在 `data/` 下，走防抖 + 临时文件 + `fsync` + `os.replace` 原子写入，损坏自动留存 `.bak` 回退，支持链式 Schema 迁移；缓存与日志分离到 `.cache/` 与 `logs/`。第三方插件配置落在 `data/plugins/<plugin_id>/`，与官方 `data/modules/` 物理隔离。
+- **教学安全模式（Safe Mode）**：可在总控“通用”页开关，或启动时加 `--safe-mode`。开启后接管 Qt/QML 消息过滤、屏蔽 Windows 系统级崩溃/错误弹窗；遇到致命异常时尝试静默重启，短时内重启次数超限或拉起失败则直接静默退出；平稳运行 50 秒后重置重启计数。
+- **系统集成**：开机自启（Windows `HKCU\...\Run` 注册表键，冻结版用自身 exe，开发版优先 `pythonw.exe`）；NTP 校时（纯 Python SNTP，仅应用内偏移）；GitHub 更新检查（Release / main 通道，可手动或自动检查，默认关闭）；日志写入 `logs/deskdrawer.log`，2 MB × 3 份轮转，可在总控关闭或一键删除。
 
-## 内置模块规划（全部独立子包）
+## 内置模块（全部独立子包）
 
-| 模块 | 形态 | 说明 |
-| :--- | :--- | :--- |
-| `clock` | 子包 | 时间日期组件：包含年/月/日、星期、时间（精确到分或秒可选，支持 12/24 小时制）与可选开关农历；延续极简圆角双层卡片排版并随主题与语言本地化 |
-| `dday` | 子包 | 倒计日（关键日期倒数/正数，复用统一时间差值与跨午夜刷新） |
-| `news` | 子包 | 公告与资讯展示（不再承载日程/课表逻辑） |
-| `schedule` | 子包 | 日程/课表展示，支持导入第三方日历（`.ics` / JSON / CSV） |
-| `banner` | 子包 | 多条文字/标语轮换、Markdown 渲染、自定义颜色与本机字体回退 |
-| `launcher` | 子包 | 启动器（4×2 圆角方块磁贴网格，默认排在最后/抽屉列最底部；支持 `.lnk`、`.url`、文件、文件夹、命令/协议），失效保留状态提示 |
-| `weather` | 子包 | 配置驱动的通用天气适配器引擎，多源定义存于 `data/modules/weather/sources.json` |
+| 模块 | 说明 |
+| :--- | :--- |
+| `clock` | 时间日期：年/月、日期与星期、时间（分/秒精度可选、12/24 小时制）、**内置中国农历查表（2020–2040，零外部依赖，超出范围自动隐藏）**、左/中/右对齐 |
+| `dday` | 倒计日：多条事件（标题、目标日期、自动倒数/正数）、可显示目标日期、按间隔自动轮换与总控编辑 |
+| `news` | 公告与资讯：条目含标签、正文与级别（`info` / `success` / `warning` / `urgent`），可设可见条数上限、自动轮换与增删改排序（上下移动） |
+| `schedule` | 课表/日程：ClassIsland / CSES 课表导入、ClassIsland 配置导出、单双周轮换、实时上下课进度、课间/教师/已结束课程显示开关、最大可见条数与高度自适应；支持 `.ics` 文件导入、URL 订阅与手动日程事件 |
+| `banner` | 文字/标语：多条 Markdown 标语轮换，每条可独立设置换行/横向滚动、字号与颜色预设；展示字体可选系统**全部**已安装字体（默认跟随应用字体） |
+| `launcher` | 启动器：4×2 圆角磁贴网格（列数可配），支持文件、文件夹、`.lnk` / `.url`、网址、命令/协议，单/双击打开可切换；Windows 11 Fluent 图标提取、图标覆盖与失效检测 |
+| `weather` | 天气：小米天气 / Open-Meteo / MET Norway / wttr.in 多数据源，支持城市搜索、经纬度配置、网络定位、单位切换、刷新间隔、详情与未来三日预报，缓存与失败降级 |
 
 ## 目录结构概览
 
 ```text
 desktop-drawer/
-├── ARCHITECTURE.md            # 架构契约（v4）与开发落地顺序
+├── ARCHITECTURE.md            # 架构契约（v5）与当前进度
 ├── THIRD_PARTY_NOTICES.md     # 第三方依赖与协议声明
+├── LICENSE                    # MIT
 ├── docs/
 │   ├── handover-notes.md      # 落地与交接风险提醒
 │   └── rinui-notes.md         # RinUI 用法速查与边界约定（活文档）
-├── data/                      # 统一用户配置目录（原子存盘）
+├── data/                      # 统一用户配置目录（随仓库附默认配置，运行时原子更新）
 │   ├── layout.json            # slot_order、尺寸覆写、逐抽屉独立行为与墓碑状态
-│   ├── settings.json          # 全局配置（含 language、theme、NTP 等）
-│   ├── modules/<mod_id>/config.json    # 官方组件配置（含 clock/、weather/sources.json 等）
-│   └── plugins/<plugin_id>/config.json # 第三方插件配置（与官方隔离）
-├── .cache/                    # 运行时缓存（图标、天气快照、日历缓存等）
-├── logs/                      # 运行日志（轮转 + 敏感字段脱敏）
-├── Plugin/                    # 第三方插件独立目录（全部 <plugin_id>/ 子包，支持可选 locales/）
+│   ├── settings.json          # 全局配置（语言、主题、字体、NTP、自启、安全模式、更新等）
+│   └── modules/<mod_id>/config.json    # 官方组件配置（7 个模块各一份）
+├── tests/                     # unittest 用例（当前 42 项）
+│   ├── test_clock_module.py
+│   ├── test_official_modules.py
+│   ├── test_platform_and_features.py
+│   └── test_schedule_and_weather.py
 └── src/desktop_drawer/
-    ├── locales/               # 核心多语言词条（zh_CN.json / en_US.json）
-    ├── contracts/             # [已落地] 插件契约（含 i18n 只读接口）与存储路径规则（含 allow_swipe）
-    ├── persistence/           # [已落地] 原子读写与 Schema 迁移（含 language 默认值 / 旧 main_drawer 兼容迁移）
-    ├── host/                  # 双源子包扫描与持久化（manager 最小实现已落地）、错误边界容器、Z-order 策略
-    ├── utils/                 # 共享工具（i18n 已落地；路径校验、时间/统一调度/NTP、日志、节流待补）
-    ├── window/                # 无框独立抽屉外壳、系统托盘与独立总控设置窗口（均已落地）
-    │   └── qml/               # UiTheme / CardShell / DemoCardContent / DrawerWindow / SettingsWindow / MicroButton
-    └── modules/               # 官方内置模块（全部独立子包，均支持可选 locales/）
-        ├── clock/             # 时间日期组件（含可选农历 lunar.py）
-        ├── dday/              # 倒计日组件
-        ├── news/              # 资讯/公告组件
-        ├── schedule/          # 日程/课表组件
-        ├── banner/            # 文字/标语轮换组件
-        ├── launcher/          # 启动器组件（4×2 磁贴）
-        └── weather/           # 天气组件
+    ├── __init__.py / __main__.py / app.py   # 包信息、模块入口、应用装配入口
+    ├── assets/                # HarmonyOS Sans 字体与 DR / GitHub 图标
+    ├── locales/               # 核心多语言词条（zh_CN / zh_TW / en_US / ja_JP）
+    ├── contracts/             # [已落地] 插件契约（含 i18n 只读接口）与存储路径规则
+    ├── persistence/           # [已落地] 原子读写与 Schema 迁移
+    ├── host/                  # [已落地] manager（双源扫描与持久化）、container（错误边界）、context（事件总线与隔离上下文）
+    ├── utils/                 # [已落地] i18n、assets、autostart、ntp_sync、logging_ctl、safe_mode、about_info
+    ├── window/                # [已落地] 无框抽屉外壳、系统托盘与独立总控设置窗口
+    │   └── qml/               # UiTheme / CardShell / DemoCardContent（无模块内容时的兜底）/ DrawerWindow / SettingsWindow / TrayMenuWindow / MicroButton
+    │       ├── settings_pages/ # DrawersPage / DrawerDetailPage / GeneralPage / TimeSyncPage / AboutPage 及各模块包装页
+    │       └── DeskDrawerUI/   # 自定义 QML 控件（ScrollComboBox）
+    └── modules/               # [已落地] 7 个官方子包
+        ├── clock/             # 时间日期（含 formatter.py、lunar.py）
+        ├── dday/              # 倒计日（model.py）
+        ├── news/              # 资讯/公告（model.py）
+        ├── schedule/          # 日程/课表（model.py、ics_parser.py）
+        ├── banner/            # 文字/标语（model.py）
+        ├── launcher/          # 启动器（model.py、widget.py 的 Win32 图标提取）
+        └── weather/           # 天气（model.py 内置多源解析、widget.py 桥接）
 ```
+
+> `.cache/` 与 `logs/` 是运行时产物（不入 Git）。第三方插件目录 `Plugin/` 与配置目录 `data/plugins/` 默认不存在，放入插件后由宿主自动识别/创建。
 
 ## 文档导航
 
-- [`ARCHITECTURE.md`](./ARCHITECTURE.md)：完整架构契约、独立子包规范、存储约定与建议落地顺序。
+- [`ARCHITECTURE.md`](./ARCHITECTURE.md)：完整架构契约、独立子包规范、存储约定、已落地能力与后续规划。
 - [`docs/handover-notes.md`](./docs/handover-notes.md)：UI 栈桥接、插件防阻塞、配置冲突与多屏 DPI 等落地风险提醒。
 - [`docs/rinui-notes.md`](./docs/rinui-notes.md)：RinUI 用法速查与边界约定。

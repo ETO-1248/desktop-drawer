@@ -12,12 +12,12 @@
   "hidden_slots": [],
   "drawer_anchor": "bottom",
   "size_overrides": {
-    "clock": 142,
-    "weather": 108,
-    "schedule": 136,
-    "dday": 94,
+    "clock": 140,
+    "weather": 165,
+    "schedule": 92,
+    "dday": 132,
     "banner": 108,
-    "news": 108,
+    "news": 113,
     "launcher": 200
   },
   "tombstones": {},

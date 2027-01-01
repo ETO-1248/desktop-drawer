@@ -23,5 +23,7 @@
   "ntp_tz_offset": 8,
   "auto_start": false,
   "disable_logs": false,
-  "safe_mode": false
+  "safe_mode": false,
+  "update_channel": "release",
+  "auto_check_updates": false
 }

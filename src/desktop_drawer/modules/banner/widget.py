@@ -62,8 +62,12 @@ class BannerBridge(QObject):
     @staticmethod
     def _discover_fonts() -> list[str]:
         try:
-            families = sorted(set(QFontDatabase.families()))
-            return [""] + families[:150]
+            # 不做 150 个上限截断：families() 按字母序排列，截断会只剩西文字体，
+            # 导致中文等非拉丁字体族永远不出现在“展示字体”列表里。
+            families = sorted(
+                {str(family).strip() for family in QFontDatabase.families() if str(family).strip()}
+            )
+            return [""] + families
         except Exception:
             return [""]
 
