@@ -19,11 +19,22 @@ from desktop_drawer.modules.schedule.model import (
     update_day_plan_entries,
 )
 from desktop_drawer.modules.weather.model import (
+    fetch_weather_for_config,
     format_temp,
+    locate_by_ip,
+    met_symbol_to_wmo,
     normalize_weather_config,
+    parse_met_norway_forecast,
     parse_open_meteo_forecast,
+    parse_wttr_forecast,
+    parse_xiaomi_weather,
+    provider_uses_coords,
+    resolve_located_city,
     search_cities_open_meteo,
+    search_cities_xiaomi,
     wmo_weather_info,
+    wwo_code_to_wmo,
+    xiaomi_code_to_wmo,
 )
 
 
@@ -263,6 +274,204 @@ class WeatherModuleModelTest(unittest.TestCase):
         self.assertEqual(cities[0]["name"], "杭州")
         self.assertIn("浙江省", cities[0]["region"])
         self.assertAlmostEqual(cities[0]["latitude"], 30.2936, places=4)
+
+    def test_xiaomi_weather_parse_search_and_codes(self) -> None:
+        self.assertEqual(xiaomi_code_to_wmo(0), 0)
+        self.assertEqual(xiaomi_code_to_wmo(4), 95)
+        self.assertEqual(xiaomi_code_to_wmo(7), 61)
+        self.assertEqual(xiaomi_code_to_wmo(18), 45)
+
+        sample_xiaomi = {
+            "current": {
+                "temperature": {"unit": "℃", "value": "21"},
+                "feelsLike": {"unit": "℃", "value": "22"},
+                "humidity": {"unit": "%", "value": "56"},
+                "weather": "0",
+                "pubTime": "2027-01-01T14:25:00+08:00",
+                "wind": {"speed": {"unit": "km/h", "value": "6.5"}},
+            },
+            "forecastDaily": {
+                "pubTime": "2027-01-01T14:10:00+08:00",
+                "sunRiseSet": {
+                    "value": [
+                        {"from": "2027-01-01T07:00:00+08:00", "to": "2027-01-01T17:30:00+08:00"},
+                        {"from": "2027-01-02T07:00:00+08:00", "to": "2027-01-02T17:31:00+08:00"},
+                        {"from": "2027-01-03T07:00:00+08:00", "to": "2027-01-03T17:32:00+08:00"},
+                        {"from": "2027-01-04T07:00:00+08:00", "to": "2027-01-04T17:33:00+08:00"},
+                    ]
+                },
+                "temperature": {
+                    "value": [
+                        {"from": "23", "to": "9"},
+                        {"from": "18", "to": "7"},
+                        {"from": "15", "to": "5"},
+                        {"from": "20", "to": "8"},
+                    ]
+                },
+                "weather": {
+                    "value": [
+                        {"from": "1", "to": "1"},
+                        {"from": "7", "to": "2"},
+                        {"from": "0", "to": "0"},
+                        {"from": "4", "to": "2"},
+                    ]
+                },
+            },
+        }
+        snap = parse_xiaomi_weather(sample_xiaomi, fetched_at=1798761600.0)
+        self.assertTrue(snap["ok"])
+        self.assertEqual(snap["provider"], "xiaomi")
+        self.assertAlmostEqual(snap["temp_c"], 21.0)
+        self.assertAlmostEqual(snap["feels_c"], 22.0)
+        self.assertEqual(snap["humidity"], 56)
+        self.assertTrue(snap["is_day"])
+        self.assertEqual(snap["weather_code"], 0)
+        self.assertAlmostEqual(snap["today_max_c"], 23.0)
+        self.assertAlmostEqual(snap["today_min_c"], 9.0)
+        self.assertEqual(len(snap["daily"]), 4)
+        self.assertEqual(snap["daily"][1]["weather_code"], 61)
+        self.assertEqual(snap["daily"][3]["weather_code"], 95)
+
+        fake_search = [
+            {
+                "name": "海淀",
+                "affiliation": "北京, 中国",
+                "locationKey": "weathercn:101010200",
+                "latitude": "39.956",
+                "longitude": "116.310",
+            },
+            {
+                "name": "无效项",
+                "affiliation": "",
+                "locationKey": "other:999",
+            },
+        ]
+        with patch("desktop_drawer.modules.weather.model._xiaomi_get_json", return_value=fake_search):
+            found = search_cities_xiaomi("海淀", language="zh_CN")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["name"], "海淀")
+        self.assertEqual(found[0]["location_key"], "weathercn:101010200")
+        self.assertEqual(found[0]["region"], "北京 · 中国")
+
+    def test_met_norway_and_wttr_parsers(self) -> None:
+        self.assertEqual(met_symbol_to_wmo("clearsky_night"), (0, False))
+        self.assertEqual(met_symbol_to_wmo("heavyrainandthunder"), (95, True))
+        self.assertEqual(wwo_code_to_wmo(113), 0)
+        self.assertEqual(wwo_code_to_wmo(389), 95)
+
+        met_payload = {
+            "geometry": {"coordinates": [120.1551, 30.2741, 20]},
+            "properties": {
+                "timeseries": [
+                    {
+                        "time": "2027-01-01T04:00:00Z",
+                        "data": {
+                            "instant": {
+                                "details": {
+                                    "air_temperature": 14.5,
+                                    "relative_humidity": 62.0,
+                                    "wind_speed": 3.0,
+                                }
+                            },
+                            "next_1_hours": {"summary": {"symbol_code": "partlycloudy_day"}},
+                        },
+                    },
+                    {
+                        "time": "2027-01-01T10:00:00Z",
+                        "data": {
+                            "instant": {"details": {"air_temperature": 10.2}},
+                            "next_1_hours": {"summary": {"symbol_code": "cloudy"}},
+                        },
+                    },
+                    {
+                        "time": "2027-01-02T04:00:00Z",
+                        "data": {
+                            "instant": {"details": {"air_temperature": 16.0}},
+                            "next_6_hours": {"summary": {"symbol_code": "rain"}},
+                        },
+                    },
+                ]
+            },
+        }
+        met_snap = parse_met_norway_forecast(met_payload, fetched_at=1798761600.0)
+        self.assertEqual(met_snap["provider"], "met_norway")
+        self.assertAlmostEqual(met_snap["temp_c"], 14.5)
+        self.assertEqual(met_snap["humidity"], 62)
+        self.assertEqual(met_snap["weather_code"], 2)
+        self.assertAlmostEqual(met_snap["today_max_c"], 14.5)
+        self.assertAlmostEqual(met_snap["today_min_c"], 10.2)
+        self.assertEqual(len(met_snap["daily"]), 2)
+        self.assertEqual(met_snap["daily"][1]["weather_code"], 61)
+
+        wttr_payload = {
+            "current_condition": [
+                {
+                    "temp_C": "19",
+                    "FeelsLikeC": "18",
+                    "humidity": "50",
+                    "windspeedKmph": "9",
+                    "weatherCode": "116",
+                    "localObsDateTime": "2027-01-01 02:00 PM",
+                }
+            ],
+            "weather": [
+                {"date": "2027-01-01", "maxtempC": "22", "mintempC": "11", "hourly": [{"time": "1200", "weatherCode": "116"}]},
+                {"date": "2027-01-02", "maxtempC": "20", "mintempC": "10", "hourly": [{"time": "1200", "weatherCode": "302"}]},
+            ],
+        }
+        wttr_snap = parse_wttr_forecast(wttr_payload, fetched_at=1798761600.0)
+        self.assertEqual(wttr_snap["provider"], "wttr")
+        self.assertAlmostEqual(wttr_snap["temp_c"], 19.0)
+        self.assertEqual(wttr_snap["weather_code"], 2)
+        self.assertEqual(wttr_snap["daily"][1]["weather_code"], 63)
+
+    def test_provider_modes_ip_location_and_dispatch(self) -> None:
+        self.assertFalse(provider_uses_coords("xiaomi"))
+        self.assertTrue(provider_uses_coords("open_meteo"))
+        self.assertTrue(provider_uses_coords("met_norway"))
+        self.assertFalse(provider_uses_coords("wttr"))
+
+        # 默认新配置使用 xiaomi 且自动匹配预设 location_key
+        fresh = normalize_weather_config(None)
+        self.assertEqual(fresh["provider"], "xiaomi")
+        self.assertEqual(fresh["location_key"], "weathercn:101010100")
+
+        # 旧版配置（无 provider 字段）兼容保留 open_meteo
+        legacy = normalize_weather_config({"city_name": "杭州", "latitude": 30.27, "longitude": 120.15})
+        self.assertEqual(legacy["provider"], "open_meteo")
+        self.assertEqual(legacy["location_key"], "weathercn:101210101")
+
+        # IP 自动定位 + 小米城市反查
+        fake_ip = {
+            "status": "success",
+            "country": "中国",
+            "regionName": "浙江省",
+            "city": "杭州市",
+            "lat": 30.2936,
+            "lon": 120.1614,
+        }
+        fake_mi = [
+            {
+                "name": "杭州",
+                "affiliation": "浙江, 中国",
+                "locationKey": "weathercn:101210101",
+                "latitude": "30.2741",
+                "longitude": "120.1551",
+            }
+        ]
+        with patch("desktop_drawer.modules.weather.model._http_get_json", return_value=fake_ip):
+            ip_loc = locate_by_ip(language="zh_CN")
+            self.assertEqual(ip_loc["city_name"], "杭州")
+            self.assertAlmostEqual(ip_loc["latitude"], 30.2936, places=4)
+            with patch("desktop_drawer.modules.weather.model._xiaomi_get_json", return_value=fake_mi):
+                mi_loc = resolve_located_city("xiaomi", language="zh_CN")
+                self.assertEqual(mi_loc["location_key"], "weathercn:101210101")
+                self.assertEqual(mi_loc["city_name"], "杭州")
+
+        with patch("desktop_drawer.modules.weather.model.fetch_xiaomi_weather", return_value={"ok": True, "provider": "xiaomi"}) as m_mi:
+            res = fetch_weather_for_config({"provider": "xiaomi", "city_name": "北京"})
+            self.assertEqual(res["provider"], "xiaomi")
+            m_mi.assert_called_once()
 
 
 if __name__ == "__main__":

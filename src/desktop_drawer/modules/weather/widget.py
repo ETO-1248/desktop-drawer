@@ -1,4 +1,4 @@
-"""天气模块 QML 桥接对象（WeatherBridge）：后台异步拉取 Open-Meteo 实时天气、磁盘缓存与城市搜索。"""
+"""天气模块 QML 桥接对象（WeatherBridge）：多源异步天气拉取、小米/全球城市搜索、坐标编辑、IP 自动定位与磁盘缓存。"""
 
 from __future__ import annotations
 
@@ -14,27 +14,33 @@ from desktop_drawer.contracts.plugin import HostContext
 
 from .model import (
     PRESET_CITIES,
-    REFRESH_PRESETS_MIN,
-    fetch_open_meteo_weather,
+    WEATHER_PROVIDERS,
+    fetch_weather_for_config,
+    find_preset_location_key,
     format_temp,
     normalize_weather_config,
-    search_cities_open_meteo,
+    provider_uses_coords,
+    resolve_located_city,
+    search_cities_for_provider,
     wmo_weather_info,
 )
 
 
 class WeatherBridge(QObject):
-    """暴露给 weather widget.qml 与 settings.qml 的实时天气与城市搜索桥。"""
+    """暴露给 weather widget.qml 与 settings.qml 的多源天气、城市搜索与定位桥。"""
 
     weatherChanged = Signal()
     configChanged = Signal()
     searchChanged = Signal()
+    locateChanged = Signal()
     stringsChanged = Signal()
     draftChanged = Signal()
     refreshFinished = Signal(bool, str)
+    locateFinished = Signal(bool, str)
 
     _weatherFetched = Signal(int, object, bool)
     _citySearchDone = Signal(int, object)
+    _locateDone = Signal(int, object, bool)
 
     def __init__(self, ctx: HostContext, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -46,19 +52,26 @@ class WeatherBridge(QObject):
         self._loading: bool = False
         self._error_text: str = ""
         self._searching: bool = False
+        self._has_searched: bool = False
         self._search_results: list[dict[str, Any]] = []
+        self._locating: bool = False
         self._fetch_gen: int = 0
         self._search_gen: int = 0
+        self._locate_gen: int = 0
 
         self._weatherFetched.connect(self._on_weather_fetched)
         self._citySearchDone.connect(self._on_city_search_done)
+        self._locateDone.connect(self._on_locate_done)
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._on_timer_refresh)
 
         self._load_cache()
         self._restart_timer()
-        QTimer.singleShot(300, lambda: self._start_fetch(manual=False))
+        if self._config.get("auto_locate"):
+            QTimer.singleShot(300, lambda: self._start_locate(manual=False))
+        else:
+            QTimer.singleShot(300, lambda: self._start_fetch(manual=False))
 
     def _cache_file(self) -> Path:
         return self._ctx.cache_dir / "weather_cache.json"
@@ -88,13 +101,25 @@ class WeatherBridge(QObject):
             raw = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(raw, dict):
                 return
-            lat = float(raw.get("latitude", 999))
-            lon = float(raw.get("longitude", 999))
-            if abs(lat - self._config["latitude"]) < 0.02 and abs(lon - self._config["longitude"]) < 0.02:
-                snap = raw.get("snapshot")
-                if isinstance(snap, dict) and snap.get("ok"):
-                    self._snapshot = snap
-                    self.weatherChanged.emit()
+            cached_provider = str(raw.get("provider") or "open_meteo")
+            if cached_provider != self._config["provider"]:
+                return
+            if self._config["provider"] == "xiaomi":
+                cached_key = str(raw.get("location_key") or "")
+                cur_key = str(self._config.get("location_key") or "")
+                if cur_key and cached_key and cached_key != cur_key:
+                    return
+                if not cur_key and raw.get("city_name") != self._config["city_name"]:
+                    return
+            else:
+                lat = float(raw.get("latitude", 999))
+                lon = float(raw.get("longitude", 999))
+                if abs(lat - self._config["latitude"]) >= 0.02 or abs(lon - self._config["longitude"]) >= 0.02:
+                    return
+            snap = raw.get("snapshot")
+            if isinstance(snap, dict) and snap.get("ok"):
+                self._snapshot = snap
+                self.weatherChanged.emit()
         except Exception:
             pass
 
@@ -103,6 +128,8 @@ class WeatherBridge(QObject):
             path = self._cache_file()
             path.parent.mkdir(parents=True, exist_ok=True)
             payload = {
+                "provider": self._config["provider"],
+                "location_key": self._config.get("location_key", ""),
                 "latitude": self._config["latitude"],
                 "longitude": self._config["longitude"],
                 "city_name": self._config["city_name"],
@@ -123,15 +150,15 @@ class WeatherBridge(QObject):
     def _start_fetch(self, *, manual: bool) -> None:
         self._fetch_gen += 1
         gen = self._fetch_gen
-        lat = float(self._config["latitude"])
-        lon = float(self._config["longitude"])
+        cfg_copy = dict(self._config)
+        lang = str(getattr(self._ctx, "locale", "zh_CN"))
         self._loading = True
         self._error_text = ""
         self.weatherChanged.emit()
 
         def _worker() -> None:
             try:
-                snap = fetch_open_meteo_weather(lat, lon, timeout=8.0)
+                snap = fetch_weather_for_config(cfg_copy, language=lang, timeout=8.0)
                 self._weatherFetched.emit(gen, snap, manual)
             except Exception as exc:
                 self._weatherFetched.emit(gen, {"ok": False, "error": str(exc)}, manual)
@@ -160,27 +187,89 @@ class WeatherBridge(QObject):
         if gen != self._search_gen:
             return
         self._searching = False
+        self._has_searched = True
         if isinstance(payload, list):
             self._search_results = payload
         else:
             self._search_results = []
         self.searchChanged.emit()
 
+    def _start_locate(self, *, manual: bool) -> None:
+        self._locate_gen += 1
+        gen = self._locate_gen
+        provider = str(self._config["provider"])
+        lang = str(getattr(self._ctx, "locale", "zh_CN"))
+        self._locating = True
+        self.locateChanged.emit()
+
+        def _worker() -> None:
+            try:
+                info = resolve_located_city(provider, language=lang, timeout=6.0)
+                self._locateDone.emit(gen, {"ok": True, **info}, manual)
+            except Exception as exc:
+                self._locateDone.emit(gen, {"ok": False, "error": str(exc)}, manual)
+
+        threading.Thread(target=_worker, name="deskdrawer-weather-locate", daemon=True).start()
+
+    def _on_locate_done(self, gen: int, payload: object, manual: bool) -> None:
+        if gen != self._locate_gen:
+            return
+        self._locating = False
+        self.locateChanged.emit()
+
+        if isinstance(payload, dict) and payload.get("ok"):
+            self._config["city_name"] = str(payload.get("city_name") or self._config["city_name"])
+            self._config["region"] = str(payload.get("region") or "")
+            self._config["latitude"] = round(float(payload.get("latitude", self._config["latitude"])), 4)
+            self._config["longitude"] = round(float(payload.get("longitude", self._config["longitude"])), 4)
+            self._config["location_key"] = str(payload.get("location_key") or "")
+            self._config = normalize_weather_config(self._config)
+            self._snapshot = None
+            self.configChanged.emit()
+            self.weatherChanged.emit()
+            if manual:
+                self.draftChanged.emit()
+                msg = self._tr(
+                    "weather.settings.locateOk",
+                    "Located: {city}",
+                    city=f"{self._config['city_name']} ({self._config['latitude']:.4f}, {self._config['longitude']:.4f})",
+                )
+                self.locateFinished.emit(True, msg)
+            self._start_fetch(manual=False)
+        else:
+            if manual:
+                self.locateFinished.emit(False, self._tr("weather.settings.locateFailed", "Location failed"))
+            else:
+                self._start_fetch(manual=False)
+
     def refresh_locale(self) -> None:
         self._strings = self._collect_strings()
         self.stringsChanged.emit()
+        self.configChanged.emit()
         self.weatherChanged.emit()
 
     def collect_draft(self) -> dict[str, Any]:
         return normalize_weather_config(self._config)
 
     def apply_config(self, data: dict[str, Any] | None) -> None:
-        prev_lat = self._config.get("latitude")
-        prev_lon = self._config.get("longitude")
+        prev_key = (
+            self._config.get("provider"),
+            self._config.get("location_key"),
+            self._config.get("latitude"),
+            self._config.get("longitude"),
+            self._config.get("city_name"),
+        )
         self._config = normalize_weather_config(data)
         self._restart_timer()
         self.configChanged.emit()
-        if prev_lat != self._config["latitude"] or prev_lon != self._config["longitude"]:
+        new_key = (
+            self._config.get("provider"),
+            self._config.get("location_key"),
+            self._config.get("latitude"),
+            self._config.get("longitude"),
+            self._config.get("city_name"),
+        )
+        if prev_key != new_key:
             self._snapshot = None
             self._load_cache()
             self.weatherChanged.emit()
@@ -211,10 +300,37 @@ class WeatherBridge(QObject):
         except ValueError:
             return iso_str[5:]
 
-    # ---------- 供 QML 读取的实时天气属性 ----------
+    # ---------- 供 QML 读取的配置与多源属性 ----------
     @Property("QVariantMap", notify=stringsChanged)
     def strings(self) -> dict[str, str]:
         return dict(self._strings)
+
+    @Property(str, notify=configChanged)
+    def provider(self) -> str:
+        return str(self._config["provider"])
+
+    @Property(bool, notify=configChanged)
+    def providerUsesCoords(self) -> bool:
+        return provider_uses_coords(self._config["provider"])
+
+    @Property(str, notify=configChanged)
+    def providerDisplayName(self) -> str:
+        cur = self._config["provider"]
+        for item in WEATHER_PROVIDERS:
+            if item["id"] == cur:
+                return self._tr(item["label_key"], item["fallback"])
+        return cur
+
+    @Property("QVariantList", notify=stringsChanged)
+    def providerOptions(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": item["id"],
+                "label": self._tr(item["label_key"], item["fallback"]),
+                "usesCoords": item["mode"] == "coords",
+            }
+            for item in WEATHER_PROVIDERS
+        ]
 
     @Property(str, notify=configChanged)
     def cityName(self) -> str:
@@ -225,6 +341,38 @@ class WeatherBridge(QObject):
         city = str(self._config["city_name"])
         reg = str(self._config.get("region") or "")
         return f"{city} · {reg}" if reg else city
+
+    @Property(str, notify=configChanged)
+    def locationKey(self) -> str:
+        return str(self._config.get("location_key") or "")
+
+    @Property(float, notify=configChanged)
+    def latitude(self) -> float:
+        return float(self._config["latitude"])
+
+    @Property(float, notify=configChanged)
+    def longitude(self) -> float:
+        return float(self._config["longitude"])
+
+    @Property(str, notify=configChanged)
+    def latitudeText(self) -> str:
+        return f"{float(self._config['latitude']):.4f}"
+
+    @Property(str, notify=configChanged)
+    def longitudeText(self) -> str:
+        return f"{float(self._config['longitude']):.4f}"
+
+    @Property(str, notify=configChanged)
+    def coordinatesDisplay(self) -> str:
+        return f"{float(self._config['latitude']):.4f}, {float(self._config['longitude']):.4f}"
+
+    @Property(bool, notify=configChanged)
+    def autoLocate(self) -> bool:
+        return bool(self._config.get("auto_locate", False))
+
+    @Property(bool, notify=locateChanged)
+    def locating(self) -> bool:
+        return self._locating
 
     @Property(str, notify=configChanged)
     def unit(self) -> str:
@@ -249,6 +397,7 @@ class WeatherBridge(QObject):
             for item in PRESET_CITIES
         ]
 
+    # ---------- 实时天气展示属性 ----------
     @Property(bool, notify=weatherChanged)
     def hasData(self) -> bool:
         return bool(self._snapshot and self._snapshot.get("ok"))
@@ -326,7 +475,6 @@ class WeatherBridge(QObject):
         daily = self._snapshot.get("daily") or []
         u = self.unit
         out: list[dict[str, Any]] = []
-        # 展示未来 3 天（跳过 index 0 的今天）
         for offset, row in enumerate(daily[1:4], start=1):
             key, icon_name, accent = wmo_weather_info(int(row.get("weather_code", 0)), is_day=True)
             out.append(
@@ -356,6 +504,10 @@ class WeatherBridge(QObject):
     def searching(self) -> bool:
         return self._searching
 
+    @Property(bool, notify=searchChanged)
+    def hasSearched(self) -> bool:
+        return self._has_searched
+
     @Property("QVariantList", notify=searchChanged)
     def searchResults(self) -> list[dict[str, Any]]:
         return list(self._search_results)
@@ -365,31 +517,80 @@ class WeatherBridge(QObject):
     def refreshNow(self) -> None:
         self._start_fetch(manual=True)
 
+    @Slot()
+    def locateNow(self) -> None:
+        self._start_locate(manual=True)
+
+    @Slot(str)
+    def setProvider(self, provider_id: str) -> None:
+        pid = str(provider_id or "").strip().lower()
+        if pid == self._config["provider"]:
+            return
+        self._config["provider"] = pid
+        if pid == "xiaomi" and not self._config.get("location_key"):
+            self._config["location_key"] = find_preset_location_key(self._config["city_name"])
+        self._config = normalize_weather_config(self._config)
+        self._snapshot = None
+        self._search_results = []
+        self._has_searched = False
+        self._load_cache()
+        self.configChanged.emit()
+        self.searchChanged.emit()
+        self.weatherChanged.emit()
+        self.draftChanged.emit()
+        self._start_fetch(manual=False)
+
+    @Slot(bool)
+    def setAutoLocate(self, enabled: bool) -> None:
+        val = bool(enabled)
+        if val == self._config["auto_locate"]:
+            return
+        self._config["auto_locate"] = val
+        self.configChanged.emit()
+        self.draftChanged.emit()
+        if val:
+            self._start_locate(manual=True)
+
+    @Slot()
+    def clearSearch(self) -> None:
+        self._search_gen += 1
+        self._searching = False
+        self._has_searched = False
+        self._search_results = []
+        self.searchChanged.emit()
+
     @Slot(str)
     def searchCity(self, query: str) -> None:
         q = str(query or "").strip()
         if not q:
-            self._search_results = []
-            self._searching = False
-            self.searchChanged.emit()
+            self.clearSearch()
             return
         self._search_gen += 1
         gen = self._search_gen
         self._searching = True
+        self._has_searched = False
         self.searchChanged.emit()
-        lang = getattr(self._ctx, "locale", "zh_CN")
+        provider = str(self._config["provider"])
+        lang = str(getattr(self._ctx, "locale", "zh_CN"))
 
         def _worker() -> None:
             try:
-                rows = search_cities_open_meteo(q, language=str(lang), count=8, timeout=6.0)
+                rows = search_cities_for_provider(provider, q, language=lang, count=12, timeout=6.0)
             except Exception:
                 rows = []
             self._citySearchDone.emit(gen, rows)
 
         threading.Thread(target=_worker, name="deskdrawer-weather-geo", daemon=True).start()
 
-    @Slot(str, str, float, float)
-    def selectCity(self, name: str, region: str, latitude: float, longitude: float) -> None:
+    @Slot(str, str, float, float, str)
+    def selectCityWithKey(
+        self,
+        name: str,
+        region: str,
+        latitude: float,
+        longitude: float,
+        location_key: str,
+    ) -> None:
         clean_name = str(name or "").strip()
         if not clean_name:
             return
@@ -397,20 +598,65 @@ class WeatherBridge(QObject):
         self._config["region"] = str(region or "").strip()
         self._config["latitude"] = round(float(latitude), 4)
         self._config["longitude"] = round(float(longitude), 4)
+        self._config["location_key"] = str(location_key or "").strip()
         self._config = normalize_weather_config(self._config)
         self._snapshot = None
         self._search_results = []
+        self._has_searched = False
         self.configChanged.emit()
         self.searchChanged.emit()
         self.weatherChanged.emit()
         self.draftChanged.emit()
         self._start_fetch(manual=False)
 
+    @Slot(str, str, float, float)
+    def selectCity(self, name: str, region: str, latitude: float, longitude: float) -> None:
+        self.selectCityWithKey(name, region, latitude, longitude, find_preset_location_key(name))
+
     @Slot(int)
     def selectPresetCity(self, index: int) -> None:
         if 0 <= index < len(PRESET_CITIES):
             c = PRESET_CITIES[index]
-            self.selectCity(c["name"], c["region"], c["latitude"], c["longitude"])
+            self.selectCityWithKey(
+                c["name"],
+                c["region"],
+                c["latitude"],
+                c["longitude"],
+                str(c.get("location_key") or ""),
+            )
+
+    @Slot(str, str, str)
+    def applyCoordinates(self, lat_text: str, lon_text: str, display_name: str) -> None:
+        try:
+            lat = float(str(lat_text or "").strip())
+            lon = float(str(lon_text or "").strip())
+        except ValueError:
+            self.locateFinished.emit(False, self._tr("weather.settings.invalidCoords", "Invalid latitude or longitude"))
+            return
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            self.locateFinished.emit(False, self._tr("weather.settings.invalidCoords", "Invalid latitude or longitude"))
+            return
+
+        label = str(display_name or "").strip() or f"{lat:.2f}, {lon:.2f}"
+        self._config["city_name"] = label
+        self._config["region"] = ""
+        self._config["latitude"] = round(lat, 4)
+        self._config["longitude"] = round(lon, 4)
+        self._config["location_key"] = ""
+        self._config = normalize_weather_config(self._config)
+        self._snapshot = None
+        self.configChanged.emit()
+        self.weatherChanged.emit()
+        self.draftChanged.emit()
+        self.locateFinished.emit(
+            True,
+            self._tr(
+                "weather.settings.coordsApplied",
+                "Coordinates applied: {coords}",
+                coords=f"{self._config['latitude']:.4f}, {self._config['longitude']:.4f}",
+            ),
+        )
+        self._start_fetch(manual=False)
 
     @Slot(str)
     def setUnit(self, unit: str) -> None:

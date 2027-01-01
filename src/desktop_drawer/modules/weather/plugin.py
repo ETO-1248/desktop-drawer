@@ -21,13 +21,13 @@ _MODULE_DIR = Path(__file__).resolve().parent
 
 
 class WeatherPlugin:
-    """天气官方模块（Open-Meteo 实时天气 + 城市搜索 + 自适应高度 3 日预报）。"""
+    """天气官方模块（支持小米天气 / Open-Meteo / MET Norway / wttr.in，城市搜索、坐标编辑与网络自动定位）。"""
 
     def __init__(self) -> None:
         self._manifest = PluginManifest(
             id="weather",
             name="天气",
-            version="0.1.0",
+            version="0.2.0",
             api_version=1,
             source=PluginSource.OFFICIAL,
             capabilities=(PluginCapability.STORAGE, PluginCapability.NETWORK),
@@ -37,7 +37,7 @@ class WeatherPlugin:
                 max_height=240,
                 resizable=True,
             ),
-            description="基于 Open-Meteo 的免密钥实时天气、体感湿度与未来三日预报，支持全球城市搜索。",
+            description="支持小米天气、Open-Meteo、MET Norway 与 wttr.in 多数据源，支持城市搜索、经纬度配置、网络定位与未来三日预报。",
         )
         self._ctx: HostContext | None = None
         self._bridge: Any = None
