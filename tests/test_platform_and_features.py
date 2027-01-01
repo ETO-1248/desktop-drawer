@@ -311,6 +311,7 @@ class FourLocaleParityTest(unittest.TestCase):
     def test_settings_sliders_commit_on_release_and_height_persists_immediately(self) -> None:
         slider_files = [
             _SRC_ROOT / "window" / "qml" / "settings_pages" / "DrawerDetailPage.qml",
+            _SRC_ROOT / "modules" / "schedule" / "settings.qml",
             _SRC_ROOT / "modules" / "news" / "settings.qml",
             _SRC_ROOT / "modules" / "banner" / "settings.qml",
             _SRC_ROOT / "modules" / "launcher" / "settings.qml",

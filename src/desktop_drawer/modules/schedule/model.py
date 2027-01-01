@@ -165,6 +165,7 @@ def default_schedule_config() -> dict[str, Any]:
         "show_breaks": False,
         "show_teacher": True,
         "hide_finished": False,
+        "max_visible": 0,
         "selected_group_id": _DEFAULT_GROUP_GUID,
         "subjects": subjects,
         "time_layouts": time_layouts,
@@ -197,6 +198,10 @@ def normalize_schedule_config(raw: dict[str, Any] | None) -> dict[str, Any]:
     show_breaks = bool(raw.get("show_breaks", False))
     show_teacher = bool(raw.get("show_teacher", True))
     hide_finished = bool(raw.get("hide_finished", False))
+    try:
+        max_visible = max(0, min(12, int(raw.get("max_visible", 0))))
+    except (TypeError, ValueError):
+        max_visible = 0
     selected_group_id = str(raw.get("selected_group_id") or _DEFAULT_GROUP_GUID).strip() or _DEFAULT_GROUP_GUID
 
     raw_subjects = raw.get("subjects")
@@ -306,11 +311,31 @@ def normalize_schedule_config(raw: dict[str, Any] | None) -> dict[str, Any]:
         "show_breaks": show_breaks,
         "show_teacher": show_teacher,
         "hide_finished": hide_finished,
+        "max_visible": max_visible,
         "selected_group_id": selected_group_id,
         "subjects": subjects,
         "time_layouts": time_layouts,
         "class_plans": class_plans,
     }
+
+
+def slice_visible_entries(entries: list[dict[str, Any]], max_visible: int) -> tuple[list[dict[str, Any]], int]:
+    """按最多一次性显示数量截取日程窗口（优先从当前进行中/下一节开始展示），返回 (切片列表, 新的 activeIndex)。"""
+    limit = max(0, int(max_visible))
+    active_idx = next(
+        (i for i, item in enumerate(entries) if item.get("status") in ("current", "next")),
+        -1,
+    )
+    if limit <= 0 or len(entries) <= limit:
+        return list(entries), max(0, active_idx)
+
+    if active_idx >= 0:
+        start = min(active_idx, len(entries) - limit)
+        sliced = entries[start : start + limit]
+        return sliced, active_idx - start
+
+    # 全部已结束时展示末尾 limit 条
+    return entries[-limit:], 0
 
 
 def _ci_get(d: dict[str, Any], *keys: str, default: Any = None) -> Any:

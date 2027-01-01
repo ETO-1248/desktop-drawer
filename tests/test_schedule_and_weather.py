@@ -16,6 +16,7 @@ from desktop_drawer.modules.schedule.model import (
     import_schedule_file,
     normalize_schedule_config,
     resolve_day_schedule,
+    slice_visible_entries,
     update_day_plan_entries,
 )
 from desktop_drawer.modules.weather.model import (
@@ -214,6 +215,43 @@ class ScheduleClassIslandTest(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["subject"], "编程社团")
         self.assertEqual(rows[0]["teacher"], "机房 402")
+
+    def test_max_visible_clamping_and_active_window_slicing(self) -> None:
+        cfg = normalize_schedule_config({**normalize_schedule_config(None), "max_visible": 99})
+        self.assertEqual(cfg["max_visible"], 12)
+        cfg_neg = normalize_schedule_config({**normalize_schedule_config(None), "max_visible": -3})
+        self.assertEqual(cfg_neg["max_visible"], 0)
+
+        items = [
+            {"subject": "第1节", "status": "done"},
+            {"subject": "第2节", "status": "done"},
+            {"subject": "第3节", "status": "current"},
+            {"subject": "第4节", "status": "next"},
+            {"subject": "第5节", "status": "upcoming"},
+            {"subject": "第6节", "status": "upcoming"},
+        ]
+        # 0 表示不限制，返回全部
+        all_rows, idx_all = slice_visible_entries(items, 0)
+        self.assertEqual(len(all_rows), 6)
+        self.assertEqual(idx_all, 2)
+
+        # 限制最多 3 条：从当前进行中（第3节）起展示 3、4、5 节
+        win3, idx3 = slice_visible_entries(items, 3)
+        self.assertEqual([r["subject"] for r in win3], ["第3节", "第4节", "第5节"])
+        self.assertEqual(idx3, 0)
+
+        # 接近末尾（第5节为 current）限制最多 3 条：自动回退补满 3 条（第4、5、6节）
+        tail_items = [
+            {"subject": "第1节", "status": "done"},
+            {"subject": "第2节", "status": "done"},
+            {"subject": "第3节", "status": "done"},
+            {"subject": "第4节", "status": "done"},
+            {"subject": "第5节", "status": "current"},
+            {"subject": "第6节", "status": "next"},
+        ]
+        win_tail, idx_tail = slice_visible_entries(tail_items, 3)
+        self.assertEqual([r["subject"] for r in win_tail], ["第4节", "第5节", "第6节"])
+        self.assertEqual(idx_tail, 1)
 
 
 class WeatherModuleModelTest(unittest.TestCase):

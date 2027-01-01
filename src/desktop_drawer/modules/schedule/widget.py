@@ -20,6 +20,7 @@ from .model import (
     normalize_schedule_config,
     python_weekday_to_ci,
     resolve_day_schedule,
+    slice_visible_entries,
     update_day_plan_entries,
 )
 
@@ -97,15 +98,12 @@ class ScheduleBridge(QObject):
         plan_name, week_num, entries = resolve_day_schedule(self._config, now)
         hide_finished = bool(self._config.get("hide_finished", False))
         show_teacher = bool(self._config.get("show_teacher", True))
+        max_visible = int(self._config.get("max_visible", 0))
 
         payload: list[dict[str, Any]] = []
-        active_idx = -1
         for entry in entries:
             if hide_finished and entry.status == "done":
                 continue
-            idx = len(payload)
-            if active_idx < 0 and entry.status in ("current", "next"):
-                active_idx = idx
             payload.append(
                 {
                     "start": entry.start,
@@ -122,10 +120,11 @@ class ScheduleBridge(QObject):
                 }
             )
 
+        visible_payload, visible_active_idx = slice_visible_entries(payload, max_visible)
         self._plan_name = plan_name
         self._week_number = week_num
-        self._entries = payload
-        self._active_index = max(0, active_idx)
+        self._entries = visible_payload
+        self._active_index = visible_active_idx
         self._all_done = bool(entries) and all(e.status == "done" for e in entries)
         self.scheduleChanged.emit()
 
@@ -223,6 +222,10 @@ class ScheduleBridge(QObject):
     def hideFinished(self) -> bool:
         return bool(self._config.get("hide_finished", False))
 
+    @Property(int, notify=configChanged)
+    def maxVisible(self) -> int:
+        return int(self._config.get("max_visible", 0))
+
     # ---------- 每日课表编辑器属性 ----------
     @Property(int, notify=editorChanged)
     def editWeekday(self) -> int:
@@ -291,6 +294,16 @@ class ScheduleBridge(QObject):
         if val == self._config.get("hide_finished"):
             return
         self._config["hide_finished"] = val
+        self.configChanged.emit()
+        self.refresh_now()
+        self.draftChanged.emit()
+
+    @Slot(int)
+    def setMaxVisible(self, count: int) -> None:
+        clamped = max(0, min(12, int(count)))
+        if clamped == self._config.get("max_visible", 0):
+            return
+        self._config["max_visible"] = clamped
         self.configChanged.emit()
         self.refresh_now()
         self.draftChanged.emit()

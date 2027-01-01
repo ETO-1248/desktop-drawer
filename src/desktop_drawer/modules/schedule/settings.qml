@@ -190,6 +190,60 @@ Column {
         }
     }
 
+    SettingCard {
+        width: parent.width
+        icon.name: "ic_fluent_calendar_agenda_20_regular"
+        title: root.t("schedule.settings.maxVisible", "Max visible items")
+        description: root.t("schedule.settings.maxVisibleDesc", "")
+
+        Slider {
+            id: maxVisibleSlider
+            Layout.preferredWidth: 170
+            from: 0
+            to: 10
+            stepSize: 1
+            snapMode: Slider.SnapOnRelease
+            Component.onCompleted: value = root.bridge ? root.bridge.maxVisible : 0
+
+            Connections {
+                target: root
+                function onBridgeChanged() {
+                    if (!maxVisibleSlider.pressed && root.bridge)
+                        maxVisibleSlider.value = root.bridge.maxVisible
+                }
+            }
+            Connections {
+                target: root.bridge
+                ignoreUnknownSignals: true
+                function onConfigChanged() {
+                    if (!maxVisibleSlider.pressed && root.bridge)
+                        maxVisibleSlider.value = root.bridge.maxVisible
+                }
+            }
+
+            onMoved: {
+                if (!pressed && root.bridge)
+                    root.bridge.setMaxVisible(Math.round(value))
+            }
+            onPressedChanged: {
+                if (!pressed && root.bridge)
+                    root.bridge.setMaxVisible(Math.round(value))
+            }
+        }
+        Text {
+            Layout.preferredWidth: 56
+            horizontalAlignment: Text.AlignRight
+            typography: Typography.Caption
+            color: Theme.currentTheme.colors.textSecondaryColor
+            text: {
+                const n = Math.round(maxVisibleSlider.value)
+                return n <= 0
+                    ? root.t("schedule.settings.maxVisibleAll", "All")
+                    : (n + root.t("schedule.settings.countUnit", ""))
+            }
+        }
+    }
+
     // 分组 3：按星期编辑课程
     Item { width: 1; height: 8 }
 

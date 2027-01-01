@@ -44,15 +44,15 @@ Item {
     Item {
         id: schedArea
         anchors.fill: parent
-        anchors.leftMargin: 16
-        anchors.rightMargin: 24
-        anchors.topMargin: 10
-        anchors.bottomMargin: 12
+        anchors.leftMargin: 12
+        anchors.rightMargin: 20
+        anchors.topMargin: 6
+        anchors.bottomMargin: 8
 
-        readonly property int subjectSize: Math.max(14, Math.min(18, Math.round(height * 0.115)))
+        readonly property int subjectSize: Math.max(13, Math.min(17, Math.round(height * 0.11)))
         readonly property int currentSubjectSize: subjectSize + 2
-        readonly property int baseRowHeight: Math.max(28, subjectSize + 13)
-        readonly property int currentRowHeight: Math.max(34, currentSubjectSize + 16)
+        readonly property int baseRowHeight: Math.max(22, subjectSize + 6)
+        readonly property int currentRowHeight: Math.max(26, currentSubjectSize + 8)
 
         // 顶部课表信息行（空间足够时显示，提亮可读性）
         Text {
@@ -93,7 +93,7 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: headerLabel.visible ? headerLabel.bottom : parent.top
-            anchors.topMargin: headerLabel.visible ? 6 : 0
+            anchors.topMargin: headerLabel.visible ? 4 : 0
             anchors.bottom: parent.bottom
             clip: true
             contentWidth: width
@@ -108,7 +108,7 @@ Item {
                 y: schedFlick.contentHeight > schedFlick.height + 1
                     ? 0
                     : Math.max(0, (schedFlick.height - implicitHeight) / 2)
-                spacing: 6
+                spacing: 3
 
                 Repeater {
                     model: root.entryList
@@ -126,7 +126,7 @@ Item {
                         Rectangle {
                             visible: isCurrent
                             anchors.fill: parent
-                            radius: 8
+                            radius: 7
                             color: root.surfaceSubtle
                             clip: true
 
@@ -144,23 +144,23 @@ Item {
                                 anchors.left: parent.left
                                 anchors.top: parent.top
                                 anchors.bottom: parent.bottom
-                                anchors.topMargin: 5
-                                anchors.bottomMargin: 5
+                                anchors.topMargin: 4
+                                anchors.bottomMargin: 4
                                 width: 3
                                 radius: 2
                                 color: root.accent
                             }
                         }
 
-                        // 左侧时间胶囊
+                        // 左侧紧凑时间胶囊
                         Rectangle {
                             id: timeChip
                             anchors.left: parent.left
-                            anchors.leftMargin: isCurrent ? 7 : 0
+                            anchors.leftMargin: isCurrent ? 6 : 0
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 48
-                            height: isCurrent ? 24 : 22
-                            radius: 6
+                            width: 42
+                            height: isCurrent ? 20 : 18
+                            radius: 5
                             color: isCurrent ? root.accent : (isNext ? root.accentSoft : root.surfaceSubtle)
 
                             Text {
@@ -169,21 +169,21 @@ Item {
                                 color: isCurrent ? "#FFFFFF" : (isNext ? root.accent : root.ink)
                                 opacity: (isCurrent || isNext) ? 1.0 : 0.85
                                 font.family: ctrl.effectiveAppFont
-                                font.pixelSize: 11
+                                font.pixelSize: 10
                                 font.weight: Font.DemiBold
                             }
                         }
 
-                        // 右侧倒计时 / 进行中胶囊
+                        // 右侧紧凑倒计时 / 进行中胶囊
                         Rectangle {
                             id: statusBadge
                             visible: modelData.badge !== ""
                             anchors.right: parent.right
-                            anchors.rightMargin: isCurrent ? 6 : 0
+                            anchors.rightMargin: isCurrent ? 5 : 0
                             anchors.verticalCenter: parent.verticalCenter
-                            width: badgeText.implicitWidth + 14
-                            height: isCurrent ? 22 : 20
-                            radius: 10
+                            width: badgeText.implicitWidth + 10
+                            height: isCurrent ? 19 : 17
+                            radius: 8
                             color: isCurrent ? root.accentSoft : root.okBg
 
                             Text {
@@ -192,7 +192,7 @@ Item {
                                 text: modelData.badge
                                 color: isCurrent ? root.accent : root.okInk
                                 font.family: ctrl.effectiveAppFont
-                                font.pixelSize: 11
+                                font.pixelSize: 10
                                 font.weight: Font.DemiBold
                             }
                         }
@@ -200,11 +200,11 @@ Item {
                         // 中间：加粗高对比课程名称 + 次级弱化教师/地点信息
                         Row {
                             anchors.left: timeChip.right
-                            anchors.leftMargin: 9
+                            anchors.leftMargin: 7
                             anchors.right: statusBadge.visible ? statusBadge.left : parent.right
-                            anchors.rightMargin: statusBadge.visible ? 8 : 4
+                            anchors.rightMargin: statusBadge.visible ? 6 : 4
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 6
+                            spacing: 5
                             clip: true
 
                             Text {
