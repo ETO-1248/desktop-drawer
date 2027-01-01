@@ -18,6 +18,7 @@ Item {
 
     readonly property var entryList: bridge ? (bridge.todayEntries || []) : []
     readonly property int activeIndex: bridge ? bridge.activeIndex : 0
+    readonly property int maxVisibleLimit: bridge ? bridge.maxVisible : 0
     readonly property bool allDone: bridge ? bridge.allDone : false
     readonly property string headerText: bridge ? bridge.headerText : ""
 
@@ -27,8 +28,36 @@ Item {
         return fallback || ""
     }
 
+    function computeVisibleEntries(list, limit) {
+        if (!list || list.length === 0)
+            return []
+        if (limit <= 0 || list.length <= limit)
+            return list
+        let activeIdx = -1
+        for (let i = 0; i < list.length; ++i) {
+            const st = list[i].status
+            if (st === "current" || st === "next") {
+                activeIdx = i
+                break
+            }
+        }
+        if (activeIdx < 0) {
+            for (let i = 0; i < list.length; ++i) {
+                if (list[i].status === "allday") {
+                    activeIdx = i
+                    break
+                }
+            }
+        }
+        if (activeIdx >= 0) {
+            const start = Math.min(activeIdx, list.length - limit)
+            return list.slice(start, start + limit)
+        }
+        return list.slice(list.length - limit)
+    }
+
     function scrollToActive() {
-        if (entryList.length === 0 || schedFlick.contentHeight <= schedFlick.height + 1) {
+        if (schedArea.visibleEntries.length === 0 || schedFlick.contentHeight <= schedFlick.height + 1) {
             schedFlick.contentY = 0
             return
         }
@@ -49,10 +78,33 @@ Item {
         anchors.topMargin: 0
         anchors.bottomMargin: 0
 
-        readonly property int subjectSize: Math.max(13, Math.min(17, Math.round(height * 0.11)))
-        readonly property int currentSubjectSize: subjectSize + 2
-        readonly property int baseRowHeight: Math.max(22, subjectSize + 6)
-        readonly property int currentRowHeight: Math.max(26, currentSubjectSize + 8)
+        readonly property int subjectSize: 14
+        readonly property int currentSubjectSize: 16
+        readonly property int baseRowHeight: 23
+        readonly property int currentRowHeight: 27
+        readonly property int rowSpacing: 3
+
+        readonly property bool hasCurrentEntry: {
+            const list = root.entryList
+            for (let i = 0; i < list.length; ++i) {
+                if (list[i].status === "current")
+                    return true
+            }
+            return false
+        }
+
+        // 根据抽屉可用高度动态计算可完整显示的日程条数（无半行裁切）
+        readonly property int dynamicFitCount: {
+            const avail = Math.max(0, schedFlick.height)
+            if (avail <= 0)
+                return 1
+            const extra = hasCurrentEntry ? Math.max(0, currentRowHeight - baseRowHeight) : 0
+            return Math.max(1, Math.floor((avail - extra + rowSpacing) / (baseRowHeight + rowSpacing)))
+        }
+
+        readonly property var visibleEntries: root.maxVisibleLimit > 0
+            ? root.entryList
+            : root.computeVisibleEntries(root.entryList, dynamicFitCount)
 
         // 顶部课表信息行（空间足够时显示，靠最左对齐）
         Text {
@@ -109,10 +161,10 @@ Item {
                 y: schedFlick.contentHeight > schedFlick.height + 1
                     ? 0
                     : Math.max(0, (schedFlick.height - implicitHeight) / 2)
-                spacing: 3
+                spacing: schedArea.rowSpacing
 
                 Repeater {
-                    model: root.entryList
+                    model: schedArea.visibleEntries
 
                     delegate: Item {
                         readonly property bool isCurrent: modelData.status === "current"
