@@ -7,8 +7,8 @@
   "items": [
     {
       "id": "default",
-      "title": "",
-      "target_date": "2027-01-19",
+      "title": "Example",
+      "target_date": "2077-07-21",
       "mode": "auto"
     }
   ]
