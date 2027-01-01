@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 import json
 from pathlib import Path
+import threading
 from typing import Any
+import uuid
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtWidgets import QFileDialog
@@ -16,7 +18,10 @@ from .model import (
     compute_week_number,
     export_classisland_profile,
     get_day_plan_entries,
+    import_ics_file,
+    import_ics_url,
     import_schedule_file,
+    merge_calendar_events,
     normalize_schedule_config,
     python_weekday_to_ci,
     resolve_day_schedule,
@@ -26,14 +31,17 @@ from .model import (
 
 
 class ScheduleBridge(QObject):
-    """暴露给 schedule widget.qml 与 settings.qml 的实时课程状态与 ClassIsland 课表编辑桥。"""
+    """暴露给 schedule widget.qml 与 settings.qml 的实时课程状态、ClassIsland 课表与 .ics 日历管理桥。"""
 
     scheduleChanged = Signal()
     configChanged = Signal()
     editorChanged = Signal()
     stringsChanged = Signal()
     draftChanged = Signal()
+    calendarSyncChanged = Signal()
     importFinished = Signal(bool, str)
+
+    _icsUrlDone = Signal(bool, object, str)
 
     def __init__(self, ctx: HostContext, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -49,6 +57,9 @@ class ScheduleBridge(QObject):
         self._entries: list[dict[str, Any]] = []
         self._active_index: int = 0
         self._all_done: bool = False
+        self._calendar_syncing: bool = False
+
+        self._icsUrlDone.connect(self._on_ics_url_done)
 
         self._timer = QTimer(self)
         self._timer.setInterval(15_000)
@@ -99,21 +110,26 @@ class ScheduleBridge(QObject):
         hide_finished = bool(self._config.get("hide_finished", False))
         show_teacher = bool(self._config.get("show_teacher", True))
         max_visible = int(self._config.get("max_visible", 0))
+        all_day_text = self._tr("schedule.allDay", "All day")
 
         payload: list[dict[str, Any]] = []
         for entry in entries:
             if hide_finished and entry.status == "done":
                 continue
+            start_label = all_day_text if entry.is_all_day else entry.start
+            time_range = all_day_text if entry.is_all_day else f"{entry.start} - {entry.end}"
             payload.append(
                 {
-                    "start": entry.start,
+                    "start": start_label,
                     "end": entry.end,
-                    "timeRange": f"{entry.start} - {entry.end}",
+                    "timeRange": time_range,
                     "subject": entry.subject,
                     "initial": entry.initial,
                     "teacher": entry.teacher if show_teacher else "",
                     "isBreak": entry.is_break,
                     "isOutdoor": entry.is_outdoor,
+                    "isCalendar": entry.is_calendar,
+                    "isAllDay": entry.is_all_day,
                     "status": entry.status,
                     "progress": entry.progress,
                     "badge": self._format_badge(entry.status, entry.remaining_min, entry.starts_in_min),
@@ -127,6 +143,21 @@ class ScheduleBridge(QObject):
         self._active_index = visible_active_idx
         self._all_done = bool(entries) and all(e.status == "done" for e in entries)
         self.scheduleChanged.emit()
+
+    def _on_ics_url_done(self, ok: bool, payload: object, detail: str) -> None:
+        self._calendar_syncing = False
+        self.calendarSyncChanged.emit()
+        if ok and isinstance(payload, tuple) and len(payload) == 2:
+            updated_cfg, count = payload
+            self._config = updated_cfg
+            self.configChanged.emit()
+            self.refresh_now()
+            self.draftChanged.emit()
+            msg = self._tr("schedule.settings.calendarImportOk", "Imported {n} calendar events", n=count)
+            self.importFinished.emit(True, msg)
+        else:
+            msg = self._tr("schedule.settings.calendarImportFailed", "Calendar import failed")
+            self.importFinished.emit(False, f"{msg}: {detail}" if detail else msg)
 
     def refresh_locale(self) -> None:
         self._strings = self._collect_strings()
@@ -225,6 +256,58 @@ class ScheduleBridge(QObject):
     @Property(int, notify=configChanged)
     def maxVisible(self) -> int:
         return int(self._config.get("max_visible", 0))
+
+    @Property(bool, notify=configChanged)
+    def showCalendarEvents(self) -> bool:
+        return bool(self._config.get("show_calendar_events", True))
+
+    @Property(int, notify=configChanged)
+    def calendarEventCount(self) -> int:
+        return len(self._config.get("calendar_events") or [])
+
+    @Property(str, notify=configChanged)
+    def calendarSummary(self) -> str:
+        cnt = self.calendarEventCount
+        if cnt <= 0:
+            return self._tr("schedule.settings.calendarEmptySummary", "Supports standard .ics calendars")
+        return self._tr("schedule.settings.calendarCountSummary", "{n} calendar events", n=cnt)
+
+    @Property(str, notify=configChanged)
+    def calendarUrl(self) -> str:
+        return str(self._config.get("calendar_url") or "")
+
+    @Property(bool, notify=calendarSyncChanged)
+    def calendarSyncing(self) -> bool:
+        return self._calendar_syncing
+
+    @Property("QVariantList", notify=configChanged)
+    def calendarEvents(self) -> list[dict[str, Any]]:
+        events = list(self._config.get("calendar_events") or [])
+        today_iso = self._now().date().isoformat()
+        # 优先展示今天及以后的日程（以及带重复规则的日程），最多展示 40 条保持设置页流畅
+        upcoming = [ev for ev in events if ev.get("rrule") or ev.get("end_date", ev.get("date", "")) >= today_iso]
+        display = upcoming[:40] if upcoming else events[-40:]
+        all_day_label = self._tr("schedule.allDay", "All day")
+        repeat_label = self._tr("schedule.settings.repeating", "Repeating")
+        out: list[dict[str, Any]] = []
+        for ev in display:
+            time_text = all_day_label if ev.get("all_day") else f"{ev.get('start', '')}-{ev.get('end', '')}"
+            date_text = ev["date"] if ev.get("end_date", ev["date"]) == ev["date"] else f"{ev['date']} ~ {ev['end_date']}"
+            meta_parts = [date_text, time_text]
+            if ev.get("location"):
+                meta_parts.append(str(ev["location"]))
+            if ev.get("rrule"):
+                meta_parts.append(repeat_label)
+            out.append(
+                {
+                    "id": ev["id"],
+                    "title": ev["title"],
+                    "date": ev["date"],
+                    "meta": "  ·  ".join(meta_parts),
+                    "source": ev.get("source", ""),
+                }
+            )
+        return out
 
     # ---------- 每日课表编辑器属性 ----------
     @Property(int, notify=editorChanged)
@@ -399,15 +482,127 @@ class ScheduleBridge(QObject):
         rows.pop(index)
         self._commit_editor_rows(rows)
 
+    @Slot(bool)
+    def setShowCalendarEvents(self, enabled: bool) -> None:
+        val = bool(enabled)
+        if val == self._config.get("show_calendar_events", True):
+            return
+        self._config["show_calendar_events"] = val
+        self.configChanged.emit()
+        self.refresh_now()
+        self.draftChanged.emit()
+
+    @Slot(str, str, str, str, bool, str)
+    def addCalendarEvent(
+        self,
+        title: str,
+        date_iso: str,
+        start_hm: str,
+        end_hm: str,
+        all_day: bool,
+        location: str,
+    ) -> None:
+        clean_title = str(title or "").strip()
+        if not clean_title:
+            return
+        ev = {
+            "id": str(uuid.uuid4()),
+            "title": clean_title,
+            "date": str(date_iso or "").strip() or self._now().date().isoformat(),
+            "end_date": str(date_iso or "").strip() or self._now().date().isoformat(),
+            "all_day": bool(all_day),
+            "start": "" if all_day else str(start_hm or "09:00").strip(),
+            "end": "" if all_day else str(end_hm or "10:00").strip(),
+            "location": str(location or "").strip(),
+            "rrule": "",
+            "exdates": [],
+            "source": "manual",
+        }
+        updated, count = merge_calendar_events(self._config, [ev])
+        if count > 0:
+            self._config = updated
+            self.configChanged.emit()
+            self.refresh_now()
+            self.draftChanged.emit()
+
+    @Slot(str)
+    def removeCalendarEvent(self, event_id: str) -> None:
+        eid = str(event_id or "").strip()
+        if not eid:
+            return
+        cur = list(self._config.get("calendar_events") or [])
+        filtered = [ev for ev in cur if ev.get("id") != eid]
+        if len(filtered) == len(cur):
+            return
+        self._config = normalize_schedule_config({**self._config, "calendar_events": filtered})
+        self.configChanged.emit()
+        self.refresh_now()
+        self.draftChanged.emit()
+
+    @Slot()
+    def clearCalendarEvents(self) -> None:
+        if not (self._config.get("calendar_events") or []):
+            return
+        self._config = normalize_schedule_config({**self._config, "calendar_events": []})
+        self.configChanged.emit()
+        self.refresh_now()
+        self.draftChanged.emit()
+
     @Slot(result=bool)
-    def importClassIslandFile(self) -> bool:
-        """弹出文件选择器导入 ClassIsland Profile JSON 或 CSES (JSON/YAML) 课表。"""
-        title = self._tr("schedule.settings.importDialogTitle", "Import ClassIsland / CSES Timetable")
+    def importCalendarFile(self) -> bool:
+        """弹出文件选择器导入标准 iCalendar (.ics) 日历日程。"""
+        title = self._tr("schedule.settings.importCalendarDialogTitle", "Import iCalendar (.ics)")
         path, _filter = QFileDialog.getOpenFileName(
             None,
             title,
             "",
-            "Timetable Files (*.json *.yaml *.yml);;ClassIsland Profile (*.json);;CSES (*.yaml *.yml *.json);;All Files (*.*)",
+            "iCalendar Files (*.ics);;All Files (*.*)",
+        )
+        if not path:
+            return False
+        try:
+            updated, count = import_ics_file(path, base_config=self._config)
+            self._config = updated
+            self.configChanged.emit()
+            self.refresh_now()
+            self.draftChanged.emit()
+            msg = self._tr("schedule.settings.calendarImportOk", "Imported {n} calendar events", n=count)
+            self.importFinished.emit(True, msg)
+            return True
+        except Exception as exc:
+            self._ctx.log("warning", "导入 .ics 日历失败", path=path, detail=str(exc))
+            msg = self._tr("schedule.settings.calendarImportFailed", "Calendar import failed")
+            self.importFinished.emit(False, f"{msg}: {exc}")
+            return False
+
+    @Slot(str)
+    def syncCalendarUrl(self, url: str) -> None:
+        """异步拉取网络 .ics / webcal:// 订阅日历并合并到日程中。"""
+        clean = str(url or "").strip()
+        if not clean or self._calendar_syncing:
+            return
+        self._calendar_syncing = True
+        self.calendarSyncChanged.emit()
+        base_copy = dict(self._config)
+
+        def _worker() -> None:
+            try:
+                res = import_ics_url(clean, base_config=base_copy, timeout=10.0)
+                self._icsUrlDone.emit(True, res, "")
+            except Exception as exc:
+                self._icsUrlDone.emit(False, None, str(exc))
+
+        threading.Thread(target=_worker, name="deskdrawer-ics-sync", daemon=True).start()
+
+    @Slot(result=bool)
+    def importClassIslandFile(self) -> bool:
+        """弹出文件选择器导入 ClassIsland Profile JSON、CSES (JSON/YAML) 或 iCalendar (.ics)。"""
+        title = self._tr("schedule.settings.importDialogTitle", "Import ClassIsland / CSES / ICS")
+        path, _filter = QFileDialog.getOpenFileName(
+            None,
+            title,
+            "",
+            "Schedule & Calendar (*.json *.yaml *.yml *.ics);;ClassIsland Profile (*.json);;CSES (*.yaml *.yml *.json);;iCalendar (*.ics);;All Files (*.*)",
         )
         if not path:
             return False

@@ -117,6 +117,7 @@ Item {
                         readonly property bool isCurrent: modelData.status === "current"
                         readonly property bool isNext: modelData.status === "next"
                         readonly property bool isDone: modelData.status === "done"
+                        readonly property bool isAllDay: Boolean(modelData.isAllDay)
 
                         width: schedColumn.width
                         height: isCurrent ? schedArea.currentRowHeight : schedArea.baseRowHeight
@@ -152,7 +153,7 @@ Item {
                             }
                         }
 
-                        // 左侧紧凑时间胶囊
+                        // 左侧紧凑时间 / 全天胶囊
                         Rectangle {
                             id: timeChip
                             anchors.left: parent.left
@@ -161,13 +162,17 @@ Item {
                             width: 42
                             height: isCurrent ? 20 : 18
                             radius: 5
-                            color: isCurrent ? root.accent : (isNext ? root.accentSoft : root.surfaceSubtle)
+                            color: isCurrent
+                                ? root.accent
+                                : (isAllDay ? root.okBg : (isNext ? root.accentSoft : root.surfaceSubtle))
 
                             Text {
                                 anchors.centerIn: parent
                                 text: modelData.start
-                                color: isCurrent ? "#FFFFFF" : (isNext ? root.accent : root.ink)
-                                opacity: (isCurrent || isNext) ? 1.0 : 0.85
+                                color: isCurrent
+                                    ? "#FFFFFF"
+                                    : (isAllDay ? root.okInk : (isNext ? root.accent : root.ink))
+                                opacity: (isCurrent || isNext || isAllDay) ? 1.0 : 0.85
                                 font.family: ctrl.effectiveAppFont
                                 font.pixelSize: 10
                                 font.weight: Font.DemiBold

@@ -48,8 +48,8 @@ Column {
             return
         syncingControls = true
         const dt = parseIsoDate(bridge.semesterStart)
-        if (dt && semesterPicker)
-            semesterPicker.date = dt
+        if (dt && typeof semesterPicker !== "undefined" && semesterPicker)
+            semesterPicker.selectedDate = dt
         syncingControls = false
     }
 
@@ -66,10 +66,10 @@ Column {
         }
     }
 
-    // 分组 1：ClassIsland / CSES 课表导入导出
+    // 分组 1：课表与日历导入
     Text {
         typography: Typography.BodyStrong
-        text: root.t("schedule.settings.profileSection", "Timetable Profile")
+        text: root.t("schedule.settings.profileSection", "Timetable & Calendar")
         bottomPadding: 4
     }
 
@@ -95,6 +95,128 @@ Column {
                 icon.name: "ic_fluent_arrow_upload_20_regular"
                 text: root.t("schedule.settings.exportBtn", "Export ClassIsland")
                 onClicked: if (root.bridge) root.bridge.exportClassIslandFile()
+            }
+        }
+    }
+
+    SettingCard {
+        width: parent.width
+        icon.name: "ic_fluent_calendar_20_regular"
+        title: root.t("schedule.settings.calendarTitle", "Calendar Events (.ics)")
+        description: root.bridge ? root.bridge.calendarSummary : ""
+
+        RowLayout {
+            spacing: 6
+
+            Button {
+                highlighted: true
+                icon.name: "ic_fluent_arrow_download_20_regular"
+                text: root.t("schedule.settings.importIcsBtn", "Import .ics")
+                onClicked: if (root.bridge) root.bridge.importCalendarFile()
+            }
+
+            Button {
+                enabled: !(root.bridge && root.bridge.calendarSyncing)
+                icon.name: "ic_fluent_globe_20_regular"
+                text: (root.bridge && root.bridge.calendarSyncing)
+                    ? root.t("schedule.settings.syncing", "Syncing…")
+                    : root.t("schedule.settings.subscribeUrlBtn", "Subscribe URL")
+                onClicked: {
+                    icsUrlInput.text = root.bridge ? root.bridge.calendarUrl : ""
+                    icsUrlDialog.open()
+                    icsUrlInput.forceActiveFocus()
+                }
+            }
+
+            Button {
+                icon.name: "ic_fluent_add_20_regular"
+                text: root.t("schedule.settings.addEventBtn", "Add")
+                onClicked: {
+                    evTitleInput.text = ""
+                    evDatePicker.selectedDate = new Date()
+                    evAllDaySwitch.checked = false
+                    evStartInput.text = "09:00"
+                    evEndInput.text = "10:00"
+                    evLocationInput.text = ""
+                    addCalEventDialog.open()
+                    evTitleInput.forceActiveFocus()
+                }
+            }
+        }
+    }
+
+    // 已导入或手动添加的日历日程列表
+    Frame {
+        visible: root.bridge && root.bridge.calendarEventCount > 0
+        width: parent.width
+        padding: 10
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 6
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text {
+                    Layout.fillWidth: true
+                    typography: Typography.Caption
+                    color: Theme.currentTheme.colors.textSecondaryColor
+                    text: root.bridge ? root.bridge.calendarSummary : ""
+                }
+
+                Button {
+                    flat: true
+                    icon.name: "ic_fluent_delete_20_regular"
+                    text: root.t("schedule.settings.clearCalendarBtn", "Clear")
+                    onClicked: if (root.bridge) root.bridge.clearCalendarEvents()
+                }
+            }
+
+            ListView {
+                id: calEventList
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(180, Math.max(40, count * 38))
+                clip: true
+                spacing: 4
+                model: root.bridge ? root.bridge.calendarEvents : []
+
+                ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AsNeeded
+                }
+
+                delegate: RowLayout {
+                    width: calEventList.width - 10
+                    height: 34
+                    spacing: 8
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+
+                        Text {
+                            Layout.fillWidth: true
+                            typography: Typography.BodyStrong
+                            elide: Text.ElideRight
+                            text: modelData.title || ""
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            typography: Typography.Caption
+                            color: Theme.currentTheme.colors.textSecondaryColor
+                            elide: Text.ElideRight
+                            text: modelData.meta || ""
+                        }
+                    }
+
+                    ToolButton {
+                        flat: true
+                        icon.name: "ic_fluent_delete_20_regular"
+                        onClicked: if (root.bridge) root.bridge.removeCalendarEvent(modelData.id)
+                    }
+                }
             }
         }
     }
@@ -174,6 +296,19 @@ Column {
             checkedText: ""
             uncheckedText: ""
             onToggled: if (root.bridge) root.bridge.setShowTeacher(checked)
+        }
+    }
+
+    SettingCard {
+        width: parent.width
+        icon.name: "ic_fluent_calendar_20_regular"
+        title: root.t("schedule.settings.showCalendarEvents", "Show calendar events")
+
+        Switch {
+            checked: root.bridge ? root.bridge.showCalendarEvents : true
+            checkedText: ""
+            uncheckedText: ""
+            onToggled: if (root.bridge) root.bridge.setShowCalendarEvents(checked)
         }
     }
 
@@ -402,4 +537,199 @@ Column {
     }
 
     Item { width: 1; height: 8 }
+
+    // 网络 .ics 日历订阅弹窗
+    Dialog {
+        id: icsUrlDialog
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: root.t("schedule.settings.subscribeUrlTitle", "Subscribe to Calendar (.ics)")
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 400
+            spacing: 10
+
+            Text {
+                Layout.fillWidth: true
+                typography: Typography.Caption
+                color: Theme.currentTheme.colors.textSecondaryColor
+                wrapMode: Text.Wrap
+                text: root.t("schedule.settings.subscribeUrlDesc", "Enter an https:// or webcal:// iCalendar (.ics) subscription link")
+            }
+
+            TextField {
+                id: icsUrlInput
+                Layout.fillWidth: true
+                placeholderText: "https://example.com/calendar.ics"
+                onAccepted: {
+                    if (root.bridge && text.trim() !== "") {
+                        root.bridge.syncCalendarUrl(text)
+                        icsUrlDialog.accept()
+                    }
+                }
+            }
+        }
+
+        footer: DialogButtonBox {
+            Button {
+                text: root.t("schedule.settings.cancel", "Cancel")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+                onClicked: icsUrlDialog.reject()
+            }
+            Button {
+                highlighted: true
+                text: root.t("schedule.settings.syncNowBtn", "Import & Sync")
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+                onClicked: {
+                    if (root.bridge && icsUrlInput.text.trim() !== "")
+                        root.bridge.syncCalendarUrl(icsUrlInput.text)
+                    icsUrlDialog.accept()
+                }
+            }
+        }
+    }
+
+    // 新增单次日历日程弹窗
+    Dialog {
+        id: addCalEventDialog
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: root.t("schedule.settings.addEventTitle", "Add Calendar Event")
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 380
+            spacing: 10
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+
+                Text {
+                    typography: Typography.BodyStrong
+                    text: root.t("schedule.settings.eventTitle", "Event title")
+                }
+                TextField {
+                    id: evTitleInput
+                    Layout.fillWidth: true
+                    placeholderText: root.t("schedule.settings.eventTitlePlaceholder", "Meeting, exam, reminder…")
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+
+                Text {
+                    typography: Typography.BodyStrong
+                    text: root.t("schedule.settings.eventDate", "Date")
+                }
+                CalendarDatePicker {
+                    id: evDatePicker
+                    Layout.fillWidth: true
+                    textFormat: "yyyy-MM-dd"
+                    placeholderText: root.t("schedule.settings.pickDate", "Pick a date")
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text {
+                    Layout.fillWidth: true
+                    typography: Typography.BodyStrong
+                    text: root.t("schedule.allDay", "All day")
+                }
+                Switch {
+                    id: evAllDaySwitch
+                    checked: false
+                    checkedText: ""
+                    uncheckedText: ""
+                }
+            }
+
+            RowLayout {
+                visible: !evAllDaySwitch.checked
+                Layout.fillWidth: true
+                spacing: 8
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Text {
+                        typography: Typography.Caption
+                        color: Theme.currentTheme.colors.textSecondaryColor
+                        text: root.t("schedule.settings.startTime", "Start")
+                    }
+                    TextField {
+                        id: evStartInput
+                        Layout.fillWidth: true
+                        text: "09:00"
+                        placeholderText: "09:00"
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Text {
+                        typography: Typography.Caption
+                        color: Theme.currentTheme.colors.textSecondaryColor
+                        text: root.t("schedule.settings.endTime", "End")
+                    }
+                    TextField {
+                        id: evEndInput
+                        Layout.fillWidth: true
+                        text: "10:00"
+                        placeholderText: "10:00"
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                Text {
+                    typography: Typography.BodyStrong
+                    text: root.t("schedule.settings.eventLocation", "Location / note")
+                }
+                TextField {
+                    id: evLocationInput
+                    Layout.fillWidth: true
+                    placeholderText: root.t("schedule.settings.teacherPlaceholder", "Location / note")
+                }
+            }
+        }
+
+        footer: DialogButtonBox {
+            Button {
+                text: root.t("schedule.settings.cancel", "Cancel")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+                onClicked: addCalEventDialog.reject()
+            }
+            Button {
+                highlighted: true
+                text: root.t("schedule.settings.confirmAdd", "Confirm")
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+                onClicked: {
+                    if (root.bridge && evTitleInput.text.trim() !== "") {
+                        const iso = root.formatIsoDate(evDatePicker.selectedDate)
+                        root.bridge.addCalendarEvent(
+                            evTitleInput.text,
+                            iso,
+                            evStartInput.text,
+                            evEndInput.text,
+                            evAllDaySwitch.checked,
+                            evLocationInput.text
+                        )
+                    }
+                    addCalEventDialog.accept()
+                }
+            }
+        }
+    }
 }

@@ -10,6 +10,13 @@ import re
 from typing import Any
 import uuid
 
+from .ics_parser import (
+    calendar_event_matches_date,
+    fetch_ics_url,
+    normalize_calendar_event,
+    parse_ics_text,
+)
+
 _EMPTY_GUID = "00000000-0000-0000-0000-000000000000"
 _DEFAULT_GROUP_GUID = "00000000-0000-0000-0000-000000000001"
 _TIME_HHMM_RE = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?")
@@ -17,7 +24,7 @@ _TIME_HHMM_RE = re.compile(r"(\d{1,2}):(\d{2})(?::(\d{2}))?")
 
 @dataclass(frozen=True, slots=True)
 class ScheduleEntryView:
-    """渲染到抽屉卡片的单条课程/课间状态。"""
+    """渲染到抽屉卡片的单条课程/课间/日历日程状态。"""
 
     start: str
     end: str
@@ -26,10 +33,12 @@ class ScheduleEntryView:
     teacher: str
     is_break: bool
     is_outdoor: bool
-    status: str  # "current" | "next" | "upcoming" | "done"
+    status: str  # "current" | "next" | "upcoming" | "done" | "allday"
     progress: float
     remaining_min: int
     starts_in_min: int
+    is_calendar: bool = False
+    is_all_day: bool = False
 
 
 def python_weekday_to_ci(py_weekday: int) -> int:
@@ -166,6 +175,9 @@ def default_schedule_config() -> dict[str, Any]:
         "show_teacher": True,
         "hide_finished": False,
         "max_visible": 0,
+        "show_calendar_events": True,
+        "calendar_url": "",
+        "calendar_events": [],
         "selected_group_id": _DEFAULT_GROUP_GUID,
         "subjects": subjects,
         "time_layouts": time_layouts,
@@ -202,6 +214,16 @@ def normalize_schedule_config(raw: dict[str, Any] | None) -> dict[str, Any]:
         max_visible = max(0, min(12, int(raw.get("max_visible", 0))))
     except (TypeError, ValueError):
         max_visible = 0
+    show_calendar_events = bool(raw.get("show_calendar_events", True))
+    calendar_url = str(raw.get("calendar_url") or "").strip()
+    calendar_events: list[dict[str, Any]] = []
+    raw_cal = raw.get("calendar_events")
+    if isinstance(raw_cal, list):
+        for item in raw_cal:
+            ev = normalize_calendar_event(item)
+            if ev is not None:
+                calendar_events.append(ev)
+    calendar_events.sort(key=lambda e: (e["date"], e["start"], e["title"]))
     selected_group_id = str(raw.get("selected_group_id") or _DEFAULT_GROUP_GUID).strip() or _DEFAULT_GROUP_GUID
 
     raw_subjects = raw.get("subjects")
@@ -301,7 +323,16 @@ def normalize_schedule_config(raw: dict[str, Any] | None) -> dict[str, Any]:
             }
 
     if raw_plans is None and raw_layouts is None and raw_subjects is None:
-        return defaults
+        return {
+            **defaults,
+            "show_breaks": show_breaks,
+            "show_teacher": show_teacher,
+            "hide_finished": hide_finished,
+            "max_visible": max_visible,
+            "show_calendar_events": show_calendar_events,
+            "calendar_url": calendar_url,
+            "calendar_events": calendar_events,
+        }
 
     return {
         "schema_version": 1,
@@ -312,11 +343,43 @@ def normalize_schedule_config(raw: dict[str, Any] | None) -> dict[str, Any]:
         "show_teacher": show_teacher,
         "hide_finished": hide_finished,
         "max_visible": max_visible,
+        "show_calendar_events": show_calendar_events,
+        "calendar_url": calendar_url,
+        "calendar_events": calendar_events,
         "selected_group_id": selected_group_id,
         "subjects": subjects,
         "time_layouts": time_layouts,
         "class_plans": class_plans,
     }
+
+
+def merge_calendar_events(
+    config: dict[str, Any] | None,
+    new_events: list[dict[str, Any]],
+    *,
+    replace_source: str = "",
+) -> tuple[dict[str, Any], int]:
+    """合并新导入的日历日程到配置中（按来源替换与 ID 去重），返回 (新配置, 有效导入条数)。"""
+    cfg = normalize_schedule_config(config)
+    existing = list(cfg.get("calendar_events") or [])
+    if replace_source:
+        existing = [ev for ev in existing if ev.get("source") != replace_source]
+
+    by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for ev in existing:
+        by_key[(ev["id"], ev["date"], ev["start"])] = ev
+
+    valid_count = 0
+    for raw in new_events:
+        norm = normalize_calendar_event(raw)
+        if norm is None:
+            continue
+        by_key[(norm["id"], norm["date"], norm["start"])] = norm
+        valid_count += 1
+
+    merged = sorted(by_key.values(), key=lambda e: (e["date"], e["start"], e["title"]))
+    updated = normalize_schedule_config({**cfg, "calendar_events": merged, "show_calendar_events": True})
+    return updated, valid_count
 
 
 def slice_visible_entries(entries: list[dict[str, Any]], max_visible: int) -> tuple[list[dict[str, Any]], int]:
@@ -326,6 +389,11 @@ def slice_visible_entries(entries: list[dict[str, Any]], max_visible: int) -> tu
         (i for i, item in enumerate(entries) if item.get("status") in ("current", "next")),
         -1,
     )
+    if active_idx < 0:
+        active_idx = next(
+            (i for i, item in enumerate(entries) if item.get("status") == "allday"),
+            -1,
+        )
     if limit <= 0 or len(entries) <= limit:
         return list(entries), max(0, active_idx)
 
@@ -788,15 +856,64 @@ def import_cses_schedule(
     )
 
 
+def import_ics_file(
+    file_path: str | Path,
+    *,
+    base_config: dict[str, Any] | None = None,
+    local_tz: Any = None,
+) -> tuple[dict[str, Any], int]:
+    """导入标准 iCalendar (.ics) 日历文件，返回 (合并后的配置, 导入事件条数)。"""
+    p = Path(file_path)
+    raw = p.read_bytes()
+    try:
+        raw_text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raw_text = raw.decode("gb18030", errors="replace")
+    events = parse_ics_text(raw_text, source=p.name, local_tz=local_tz)
+    if not events:
+        raise ValueError("No valid VEVENT entries found in .ics file")
+    return merge_calendar_events(base_config, events, replace_source=p.name)
+
+
+def import_ics_url(
+    url: str,
+    *,
+    base_config: dict[str, Any] | None = None,
+    timeout: float = 10.0,
+    local_tz: Any = None,
+) -> tuple[dict[str, Any], int]:
+    """从网络 iCalendar (.ics / webcal://) 订阅地址拉取并合并日程。"""
+    clean_url = str(url or "").strip()
+    raw_text = fetch_ics_url(clean_url, timeout=timeout)
+    events = parse_ics_text(raw_text, source=clean_url, local_tz=local_tz)
+    if not events:
+        raise ValueError("No valid VEVENT entries found in calendar URL")
+    updated, count = merge_calendar_events(base_config, events, replace_source=clean_url)
+    updated["calendar_url"] = clean_url
+    return normalize_schedule_config(updated), count
+
+
 def import_schedule_file(
     file_path: str | Path,
     *,
     base_config: dict[str, Any] | None = None,
+    local_tz: Any = None,
 ) -> tuple[dict[str, Any], str]:
-    """自动识别并导入 ClassIsland Profile JSON 或 CSES (JSON / YAML) 文件，返回 (规范化配置, 格式名)。"""
+    """自动识别并导入 ClassIsland Profile JSON、CSES (JSON/YAML) 或 iCalendar (.ics) 文件，返回 (规范化配置, 格式名)。"""
     p = Path(file_path)
-    raw_text = p.read_text(encoding="utf-8-sig")
+    raw_bytes = p.read_bytes()
+    try:
+        raw_text = raw_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raw_text = raw_bytes.decode("gb18030", errors="replace")
     suffix = p.suffix.lower()
+
+    if suffix == ".ics" or "BEGIN:VCALENDAR" in raw_text[:2048].upper() or "BEGIN:VEVENT" in raw_text[:2048].upper():
+        events = parse_ics_text(raw_text, source=p.name, local_tz=local_tz)
+        if not events:
+            raise ValueError("No valid VEVENT entries found in .ics file")
+        cfg, count = merge_calendar_events(base_config, events, replace_source=p.name)
+        return cfg, f"iCalendar ({count})"
 
     parsed: Any = None
     if suffix in (".yaml", ".yml"):
@@ -829,7 +946,7 @@ def import_schedule_file(
     if "class_plans" in parsed and "time_layouts" in parsed:
         return normalize_schedule_config(parsed), "DeskDrawer"
 
-    raise ValueError("Unrecognized timetable format (expected ClassIsland JSON or CSES JSON/YAML)")
+    raise ValueError("Unrecognized timetable format (expected ClassIsland JSON, CSES JSON/YAML, or iCalendar .ics)")
 
 
 def select_class_plan(
@@ -879,67 +996,109 @@ def resolve_day_schedule(
     override_weekday: int | None = None,
     override_week_div: int | None = None,
 ) -> tuple[str, int, list[ScheduleEntryView]]:
-    """计算指定时刻的今日课程与实时状态，返回 (课表名称, 当前教学周数, 课程条目列表)。"""
+    """计算指定时刻的今日课程与日历日程实时状态，返回 (课表名称, 当前教学周数, 合并条目列表)。"""
     cfg = normalize_schedule_config(config)
-    week_num = compute_week_number(now_dt.date(), cfg["semester_start"])
+    today_date = now_dt.date()
+    week_num = compute_week_number(today_date, cfg["semester_start"])
     cycle_total = max(1, int(cfg["week_cycle_total"]))
     week_div = override_week_div if override_week_div is not None else (((week_num - 1) % cycle_total) + 1)
     week_day = override_weekday if override_weekday is not None else python_weekday_to_ci(now_dt.weekday())
 
+    plan_name = ""
+    raw_rows: list[tuple[int, int, str, str, str, bool, bool, bool]] = []
+    all_day_entries: list[ScheduleEntryView] = []
+
     matched = select_class_plan(cfg, week_day, week_div)
-    if matched is None:
-        return "", week_num, []
-
-    _pid, plan = matched
-    tl = cfg["time_layouts"].get(plan["time_layout_id"])
-    if not tl:
-        return plan.get("name", ""), week_num, []
-
-    now_sec = now_dt.hour * 3600 + now_dt.minute * 60 + now_dt.second
-    subjects = cfg["subjects"]
-    classes = plan.get("classes") or []
-    show_breaks = bool(cfg.get("show_breaks", False))
-
-    raw_rows: list[tuple[int, int, str, str, str, bool, bool]] = []
-    class_idx = 0
-    for item in tl.get("items") or []:
-        t_type = int(item.get("time_type", 0))
-        s_sec = parse_time_to_seconds(item.get("start"))
-        e_sec = parse_time_to_seconds(item.get("end"))
-        if s_sec is None or e_sec is None:
-            continue
-        if t_type == 0:
-            cinfo = classes[class_idx] if class_idx < len(classes) else None
-            class_idx += 1
-            if cinfo is not None and not cinfo.get("is_enabled", True):
-                continue
-            sid = str((cinfo or {}).get("subject_id") or "").strip()
-            if not sid:
-                sid = str(item.get("default_class_id") or "").strip()
-            if not sid or sid not in subjects:
-                if item.get("is_hide_default", False):
+    if matched is not None:
+        _pid, plan = matched
+        plan_name = str(plan.get("name") or "")
+        tl = cfg["time_layouts"].get(plan["time_layout_id"])
+        if tl:
+            subjects = cfg["subjects"]
+            classes = plan.get("classes") or []
+            show_breaks = bool(cfg.get("show_breaks", False))
+            class_idx = 0
+            for item in tl.get("items") or []:
+                t_type = int(item.get("time_type", 0))
+                s_sec = parse_time_to_seconds(item.get("start"))
+                e_sec = parse_time_to_seconds(item.get("end"))
+                if s_sec is None or e_sec is None:
                     continue
-                continue
-            subj = subjects[sid]
-            raw_rows.append(
-                (
-                    s_sec,
-                    e_sec,
-                    subj["name"],
-                    subj["initial"],
-                    subj.get("teacher", ""),
-                    False,
-                    bool(subj.get("is_outdoor", False)),
-                )
-            )
-        elif t_type == 1 and show_breaks:
-            bname = str(item.get("break_name") or "").strip() or "课间休息"
-            raw_rows.append((s_sec, e_sec, bname, "休", "", True, False))
+                if t_type == 0:
+                    cinfo = classes[class_idx] if class_idx < len(classes) else None
+                    class_idx += 1
+                    if cinfo is not None and not cinfo.get("is_enabled", True):
+                        continue
+                    sid = str((cinfo or {}).get("subject_id") or "").strip()
+                    if not sid:
+                        sid = str(item.get("default_class_id") or "").strip()
+                    if not sid or sid not in subjects:
+                        if item.get("is_hide_default", False):
+                            continue
+                        continue
+                    subj = subjects[sid]
+                    raw_rows.append(
+                        (
+                            s_sec,
+                            e_sec,
+                            subj["name"],
+                            subj["initial"],
+                            subj.get("teacher", ""),
+                            False,
+                            bool(subj.get("is_outdoor", False)),
+                            False,
+                        )
+                    )
+                elif t_type == 1 and show_breaks:
+                    bname = str(item.get("break_name") or "").strip() or "课间休息"
+                    raw_rows.append((s_sec, e_sec, bname, "休", "", True, False, False))
 
-    # 计算状态（current / next / upcoming / done）
-    entries: list[ScheduleEntryView] = []
+    # 合并命中的日历日程（.ics 导入与手动添加的指定日期/重复日程）
+    if bool(cfg.get("show_calendar_events", True)):
+        for ev in cfg.get("calendar_events") or []:
+            if not calendar_event_matches_date(ev, today_date):
+                continue
+            title = str(ev.get("title") or "").strip()
+            if not title:
+                continue
+            loc = str(ev.get("location") or "").strip()
+            if ev.get("all_day"):
+                all_day_entries.append(
+                    ScheduleEntryView(
+                        start="",
+                        end="",
+                        subject=title,
+                        initial=title[0],
+                        teacher=loc,
+                        is_break=False,
+                        is_outdoor=False,
+                        status="allday",
+                        progress=0.0,
+                        remaining_min=0,
+                        starts_in_min=0,
+                        is_calendar=True,
+                        is_all_day=True,
+                    )
+                )
+            else:
+                s_sec = parse_time_to_seconds(ev.get("start"))
+                e_sec = parse_time_to_seconds(ev.get("end"))
+                if s_sec is None:
+                    continue
+                if e_sec is None or e_sec <= s_sec:
+                    e_sec = min(86399, s_sec + 3600)
+                raw_rows.append((s_sec, e_sec, title, title[0], loc, False, False, True))
+
+    if not raw_rows and not all_day_entries:
+        return plan_name, week_num, []
+
+    raw_rows.sort(key=lambda r: (r[0], r[1]))
+    now_sec = now_dt.hour * 3600 + now_dt.minute * 60 + now_dt.second
+
+    # 计算定时条目的状态（current / next / upcoming / done）
+    entries: list[ScheduleEntryView] = list(all_day_entries)
     next_assigned = False
-    for s_sec, e_sec, name, initial, teacher, is_break, is_outdoor in raw_rows:
+    for s_sec, e_sec, name, initial, teacher, is_break, is_outdoor, is_calendar in raw_rows:
         if s_sec <= now_sec < e_sec:
             status = "current"
             span = max(1, e_sec - s_sec)
@@ -974,10 +1133,12 @@ def resolve_day_schedule(
                 progress=progress,
                 remaining_min=remaining_min,
                 starts_in_min=starts_in_min,
+                is_calendar=is_calendar,
+                is_all_day=False,
             )
         )
 
-    return str(plan.get("name") or ""), week_num, entries
+    return plan_name, week_num, entries
 
 
 def get_day_plan_entries(

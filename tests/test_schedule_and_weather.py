@@ -9,10 +9,15 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from desktop_drawer.modules.schedule.ics_parser import (
+    calendar_event_matches_date,
+    parse_ics_text,
+)
 from desktop_drawer.modules.schedule.model import (
     export_classisland_profile,
     get_day_plan_entries,
     import_classisland_profile,
+    import_ics_file,
     import_schedule_file,
     normalize_schedule_config,
     resolve_day_schedule,
@@ -252,6 +257,87 @@ class ScheduleClassIslandTest(unittest.TestCase):
         win_tail, idx_tail = slice_visible_entries(tail_items, 3)
         self.assertEqual([r["subject"] for r in win_tail], ["第4节", "第5节", "第6节"])
         self.assertEqual(idx_tail, 1)
+
+    def test_ics_calendar_import_rrule_and_merge_with_classes(self) -> None:
+        from datetime import date, timedelta, timezone
+
+        ics_sample = "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "PRODID:-//Test//Calendar//EN",
+                "BEGIN:VEVENT",
+                "UID:ev-allday-1",
+                "SUMMARY:期末复习日",
+                "DTSTART;VALUE=DATE:20270104",
+                "DTEND;VALUE=DATE:20270105",
+                "LOCATION:图书馆",
+                "BEGIN:VALARM",
+                "TRIGGER:-PT15M",
+                "SUMMARY:闹钟不应覆盖标题",
+                "END:VALARM",
+                "END:VEVENT",
+                "BEGIN:VEVENT",
+                "UID:ev-meeting-1",
+                "SUMMARY:项目周会\\,核心",
+                " 讨论",
+                "DTSTART;TZID=Asia/Shanghai:20270104T083000",
+                "DTEND;TZID=Asia/Shanghai:20270104T091500",
+                "LOCATION:会议室 A",
+                "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;INTERVAL=1;COUNT=4",
+                "EXDATE;TZID=Asia/Shanghai:20270106T083000",
+                "END:VEVENT",
+                "BEGIN:VEVENT",
+                "UID:ev-cancelled",
+                "STATUS:CANCELLED",
+                "SUMMARY:已取消活动",
+                "DTSTART;VALUE=DATE:20270104",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+        tz8 = timezone(timedelta(hours=8))
+        events = parse_ics_text(ics_sample, source="work.ics", local_tz=tz8)
+        self.assertEqual(len(events), 2)
+        all_day = next(e for e in events if e["id"] == "ev-allday-1")
+        meeting = next(e for e in events if e["id"] == "ev-meeting-1")
+
+        self.assertTrue(all_day["all_day"])
+        self.assertEqual(all_day["title"], "期末复习日")
+        self.assertEqual(all_day["date"], "2027-01-04")
+        self.assertEqual(all_day["end_date"], "2027-01-04")
+
+        self.assertEqual(meeting["title"], "项目周会,核心讨论")
+        self.assertEqual(meeting["start"], "08:30")
+        self.assertEqual(meeting["end"], "09:15")
+        self.assertTrue(calendar_event_matches_date(meeting, date(2027, 1, 4)))   # 周一第 1 次
+        self.assertFalse(calendar_event_matches_date(meeting, date(2027, 1, 6)))  # EXDATE 排除周三
+        self.assertTrue(calendar_event_matches_date(meeting, date(2027, 1, 11)))  # 下周一第 3 次
+        self.assertFalse(calendar_event_matches_date(meeting, date(2027, 1, 18))) # 超过 COUNT=4
+
+        # 通过文件导入自动识别 .ics 并与课表按时间顺序合并
+        with tempfile.TemporaryDirectory() as tmp:
+            ics_path = Path(tmp) / "personal.ics"
+            ics_path.write_text(ics_sample, encoding="utf-8")
+            base_cfg = import_classisland_profile(self._sample_ci_v1_profile())
+            base_cfg["semester_start"] = "2027-01-04"
+            merged, fmt = import_schedule_file(ics_path, base_config=base_cfg, local_tz=tz8)
+            self.assertIn("iCalendar", fmt)
+            self.assertEqual(len(merged["calendar_events"]), 2)
+
+            # 2027-01-04 08:40：应包含全天事件 + 08:00 语文 + 08:30 项目周会 + 08:55 数学
+            _pname, _wk, rows = resolve_day_schedule(merged, datetime(2027, 1, 4, 8, 40, 0))
+            titles = [r.subject for r in rows]
+            self.assertEqual(titles[0], "期末复习日")
+            self.assertTrue(rows[0].is_all_day)
+            self.assertEqual(titles[1:], ["语文", "项目周会,核心讨论", "数学"])
+            self.assertEqual(rows[2].status, "current")
+            self.assertTrue(rows[2].is_calendar)
+
+            # 重复导入同一 .ics 文件不产生重复条目
+            merged2, cnt2 = import_ics_file(ics_path, base_config=merged, local_tz=tz8)
+            self.assertEqual(cnt2, 2)
+            self.assertEqual(len(merged2["calendar_events"]), 2)
 
 
 class WeatherModuleModelTest(unittest.TestCase):
