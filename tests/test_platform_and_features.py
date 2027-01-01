@@ -19,6 +19,7 @@ from desktop_drawer.modules.launcher.model import (
     parse_icon_location,
     parse_url_shortcut_icon,
     pin_dropped_path,
+    resolve_modern_win_app_aumid,
     url_or_path_to_local,
 )
 from desktop_drawer.modules.news.model import normalize_news_config
@@ -220,6 +221,14 @@ class UpgradedModulesModelTest(unittest.TestCase):
             u_icon, u_idx = parse_url_shortcut_icon(str(url_file))
             self.assertEqual(u_icon, str(fake_ico))
             self.assertEqual(u_idx, 0)
+
+    def test_launcher_modern_win11_aumid_mapping(self) -> None:
+        self.assertIn("immersivecontrolpanel", resolve_modern_win_app_aumid({"target": "ms-settings:"}))
+        self.assertIn("WindowsCalculator", resolve_modern_win_app_aumid({"target": "calc.exe"}))
+        self.assertIn("WindowsNotepad", resolve_modern_win_app_aumid({"target": "notepad.exe"}))
+        self.assertIn("Microsoft.Paint", resolve_modern_win_app_aumid({"target": "mspaint.exe"}))
+        self.assertIn("WindowsNotepad", resolve_modern_win_app_aumid({"target": r"C:\Windows\System32\notepad.exe"}))
+        self.assertEqual(resolve_modern_win_app_aumid({"target": r"C:\Apps\custom.exe"}), "")
 
 
 class FourLocaleParityTest(unittest.TestCase):

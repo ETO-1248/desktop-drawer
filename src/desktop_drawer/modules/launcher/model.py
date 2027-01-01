@@ -391,6 +391,37 @@ def validate_target(target: str, *, platform_name: str | None = None) -> tuple[b
     return False, "command"
 
 
+_MODERN_WIN11_AUMIDS: dict[str, str] = {
+    "ms-settings:": "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+    "calc": "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+    "calc.exe": "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+    "notepad": "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App",
+    "notepad.exe": "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App",
+    "mspaint": "Microsoft.Paint_8wekyb3d8bbwe!App",
+    "mspaint.exe": "Microsoft.Paint_8wekyb3d8bbwe!App",
+    "wt": "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+    "wt.exe": "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+}
+
+
+def resolve_modern_win_app_aumid(item: dict[str, Any]) -> str:
+    """将 Windows 11 系统自带现代应用（设置/计算器/记事本/画图/终端）映射到官方 AUMID，以提取新版 Fluent 图标。"""
+    target = str(item.get("target") or "").strip().lower()
+    if not target:
+        return ""
+    if target.startswith("ms-settings:"):
+        return _MODERN_WIN11_AUMIDS["ms-settings:"]
+    if target in _MODERN_WIN11_AUMIDS:
+        return _MODERN_WIN11_AUMIDS[target]
+    # 若路径直接指向 System32 下的旧版 stub（如 C:\Windows\System32\calc.exe / notepad.exe），同样优先取 Win11 现代图标
+    norm = target.replace("\\", "/")
+    if "/system32/" in norm or "/syswow64/" in norm:
+        name = Path(norm).name
+        if name in _MODERN_WIN11_AUMIDS:
+            return _MODERN_WIN11_AUMIDS[name]
+    return ""
+
+
 def resolve_icon_source_path(item: dict[str, Any]) -> str:
     """解析可用于提取原文件图标的本地路径（优先托管快捷方式 / 目标路径 / 可执行命令）。"""
     shortcut_path = str(item.get("shortcut_path") or "").strip()

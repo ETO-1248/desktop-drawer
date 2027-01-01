@@ -29,12 +29,190 @@ from .model import (
     parse_url_shortcut_icon,
     pin_dropped_path,
     resolve_icon_source_path,
+    resolve_modern_win_app_aumid,
     resolve_windows_shortcut,
     validate_target,
 )
 
 _IMAGE_ICON_EXTS = frozenset({".ico", ".png", ".jpg", ".jpeg", ".bmp", ".webp"})
 _RESOURCE_ICON_EXTS = frozenset({".exe", ".dll", ".ico", ".icl", ".cpl", ".scr"})
+
+
+def _hbitmap_to_qpixmap(hbitmap: int) -> QPixmap:
+    """将 32 位 Win32 HBITMAP（如 IShellItemImageFactory 返回图）转为 QPixmap。"""
+    if not hbitmap or sys.platform != "win32":
+        return QPixmap()
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        gdi32 = ctypes.windll.gdi32
+
+        class BITMAP(ctypes.Structure):
+            _fields_ = [
+                ("bmType", wintypes.LONG),
+                ("bmWidth", wintypes.LONG),
+                ("bmHeight", wintypes.LONG),
+                ("bmWidthBytes", wintypes.LONG),
+                ("bmPlanes", wintypes.WORD),
+                ("bmBitsPixel", wintypes.WORD),
+                ("bmBits", ctypes.c_void_p),
+            ]
+
+        class BITMAPINFOHEADER(ctypes.Structure):
+            _fields_ = [
+                ("biSize", wintypes.DWORD),
+                ("biWidth", wintypes.LONG),
+                ("biHeight", wintypes.LONG),
+                ("biPlanes", wintypes.WORD),
+                ("biBitCount", wintypes.WORD),
+                ("biCompression", wintypes.DWORD),
+                ("biSizeImage", wintypes.DWORD),
+                ("biXPelsPerMeter", wintypes.LONG),
+                ("biYPelsPerMeter", wintypes.LONG),
+                ("biClrUsed", wintypes.DWORD),
+                ("biClrImportant", wintypes.DWORD),
+            ]
+
+        user32.GetDC.argtypes = [wintypes.HWND]
+        user32.GetDC.restype = wintypes.HDC
+        user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+        user32.ReleaseDC.restype = ctypes.c_int
+        gdi32.GetObjectW.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p]
+        gdi32.GetObjectW.restype = ctypes.c_int
+        gdi32.GetDIBits.argtypes = [
+            wintypes.HDC,
+            wintypes.HBITMAP,
+            wintypes.UINT,
+            wintypes.UINT,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.UINT,
+        ]
+        gdi32.GetDIBits.restype = ctypes.c_int
+
+        bmp = BITMAP()
+        if not gdi32.GetObjectW(wintypes.HBITMAP(hbitmap), ctypes.sizeof(BITMAP), ctypes.byref(bmp)):
+            return QPixmap()
+        width = int(bmp.bmWidth)
+        height = abs(int(bmp.bmHeight))
+        if width <= 0 or height <= 0:
+            return QPixmap()
+
+        bmi = BITMAPINFOHEADER()
+        bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        bmi.biWidth = width
+        bmi.biHeight = -height
+        bmi.biPlanes = 1
+        bmi.biBitCount = 32
+        bmi.biCompression = 0  # BI_RGB
+
+        buf_size = width * height * 4
+        buf = (ctypes.c_ubyte * buf_size)()
+        hdc = user32.GetDC(0)
+        try:
+            if not gdi32.GetDIBits(hdc, wintypes.HBITMAP(hbitmap), 0, height, buf, ctypes.byref(bmi), 0):
+                return QPixmap()
+        finally:
+            user32.ReleaseDC(0, hdc)
+
+        raw = bytearray(buf)
+        if not any(raw[3::4]):
+            for i in range(3, buf_size, 4):
+                raw[i] = 255
+        img = QImage(bytes(raw), width, height, width * 4, QImage.Format.Format_ARGB32).copy()
+        return QPixmap.fromImage(img)
+    except Exception:
+        return QPixmap()
+
+
+def _extract_win32_shell_item_pixmap(parsing_name: str, size: int = 64) -> QPixmap:
+    """通过原生 COM IShellItemImageFactory::GetImage 提取 Windows 11 现代应用（shell:AppsFolder\\AUMID）高清图标。"""
+    if sys.platform != "win32" or not parsing_name:
+        return QPixmap()
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class GUID(ctypes.Structure):
+            _fields_ = [
+                ("Data1", wintypes.DWORD),
+                ("Data2", wintypes.WORD),
+                ("Data3", wintypes.WORD),
+                ("Data4", ctypes.c_ubyte * 8),
+            ]
+
+        ole32 = ctypes.windll.ole32
+        shell32 = ctypes.windll.shell32
+        gdi32 = ctypes.windll.gdi32
+
+        ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+        ole32.CoInitializeEx.restype = ctypes.c_long
+        ole32.CoUninitialize.argtypes = []
+        ole32.CoUninitialize.restype = None
+        shell32.SHCreateItemFromParsingName.argtypes = [
+            wintypes.LPCWSTR,
+            ctypes.c_void_p,
+            ctypes.POINTER(GUID),
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        shell32.SHCreateItemFromParsingName.restype = ctypes.c_long
+        gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+        gdi32.DeleteObject.restype = wintypes.BOOL
+
+        # IID_IShellItemImageFactory = {bcc18b79-ba16-442f-80c4-8a59c30c463b}
+        iid_factory = GUID(
+            0xBCC18B79,
+            0xBA16,
+            0x442F,
+            (ctypes.c_ubyte * 8)(0x80, 0xC4, 0x8A, 0x59, 0xC3, 0x0C, 0x46, 0x3B),
+        )
+
+        COINIT_APARTMENTTHREADED = 0x2
+        hr_init = ole32.CoInitializeEx(None, COINIT_APARTMENTTHREADED)
+        need_uninit = hr_init == 0
+        factory_ptr = ctypes.c_void_p(0)
+        try:
+            hr = shell32.SHCreateItemFromParsingName(
+                parsing_name, None, ctypes.byref(iid_factory), ctypes.byref(factory_ptr)
+            )
+            if hr != 0 or not factory_ptr.value:
+                return QPixmap()
+
+            # 读取 COM vtable：[2]=Release, [3]=GetImage(this, SIZE, flags, HBITMAP*)
+            vtbl_ptr = ctypes.cast(factory_ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+            release_fn = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vtbl_ptr[2])
+            get_image_fn = ctypes.WINFUNCTYPE(
+                ctypes.c_long,
+                ctypes.c_void_p,
+                wintypes.SIZE,
+                ctypes.c_int,
+                ctypes.POINTER(wintypes.HBITMAP),
+            )(vtbl_ptr[3])
+
+            try:
+                sz = wintypes.SIZE(size, size)
+                hbm = wintypes.HBITMAP(0)
+                # 优先 SIIGBF_ICONONLY (0x04) 取无底板透明 Fluent 图标，失败再回退 SIIGBF_RESIZETOFIT (0x00)
+                for flags in (0x04, 0x00):
+                    hbm = wintypes.HBITMAP(0)
+                    hr_img = get_image_fn(factory_ptr, sz, flags, ctypes.byref(hbm))
+                    if hr_img == 0 and hbm.value:
+                        try:
+                            pix = _hbitmap_to_qpixmap(int(hbm.value))
+                            if not pix.isNull():
+                                return pix
+                        finally:
+                            gdi32.DeleteObject(hbm)
+            finally:
+                release_fn(factory_ptr)
+        finally:
+            if need_uninit:
+                ole32.CoUninitialize()
+    except Exception:
+        pass
+    return QPixmap()
 
 
 def _hicon_to_qpixmap(hicon: int) -> QPixmap:
@@ -292,6 +470,11 @@ class LauncherBridge(QObject):
         suffix = p.suffix.lower()
 
         if sys.platform == "win32":
+            stub_aumid = resolve_modern_win_app_aumid({"target": src_path})
+            if stub_aumid:
+                pix = _extract_win32_shell_item_pixmap(f"shell:AppsFolder\\{stub_aumid}", 64)
+                if not pix.isNull():
+                    return pix
             if suffix == ".lnk":
                 target_path, icon_file, icon_index = resolve_windows_shortcut(src_path)
                 if icon_file:
@@ -304,7 +487,10 @@ class LauncherBridge(QObject):
                         return pix
                 if target_path:
                     return self._extract_clean_pixmap(target_path)
-                # 兜底（如 UWP / Shell 命名空间快捷方式）：直接调 SHGetFileInfoW 且不加 SHGFI_LINKOVERLAY
+                # UWP / Store 快捷方式可能无文件 TargetPath：先走 IShellItemImageFactory，再回退 SHGetFileInfoW（无小箭头）
+                pix = _extract_win32_shell_item_pixmap(src_path, 64)
+                if not pix.isNull():
+                    return pix
                 pix = _extract_win32_shell_pixmap_no_overlay(src_path)
                 if not pix.isNull():
                     return pix
@@ -334,7 +520,7 @@ class LauncherBridge(QObject):
         return icon.pixmap(64, 64)
 
     def _extract_icon_url(self, item: dict[str, Any]) -> str:
-        """解析磁贴显示图标 URL：优先用户自定义图片/ICO，其次提取无小箭头的原文件/快捷方式图标。"""
+        """解析磁贴显示图标 URL：优先自定义图标 → Win11 现代系统应用原生图标 → 无小箭头原文件图标。"""
         override = str(item.get("icon_override") or "").strip()
         if override:
             p = Path(override)
@@ -362,6 +548,26 @@ class LauncherBridge(QObject):
                 self._icon_url_cache[cache_key] = url
                 return url
 
+        # 优先提取 Windows 11 现代内置应用图标（系统设置、计算器、记事本、画图、终端），避免落回 System32 旧版 stub 图标
+        aumid = resolve_modern_win_app_aumid(item)
+        if aumid and sys.platform == "win32":
+            cache_key = f"win11_aumid:{aumid}"
+            if cache_key in self._icon_url_cache:
+                return self._icon_url_cache[cache_key]
+            try:
+                digest = hashlib.md5(cache_key.encode("utf-8")).hexdigest()[:12]
+                out_png = self._ctx.cache_dir / f"win11_app_{digest}.png"
+                if not out_png.is_file():
+                    pix = _extract_win32_shell_item_pixmap(f"shell:AppsFolder\\{aumid}", 64)
+                    if not pix.isNull():
+                        pix.save(str(out_png), "PNG")
+                if out_png.is_file():
+                    url = QUrl.fromLocalFile(str(out_png)).toString()
+                    self._icon_url_cache[cache_key] = url
+                    return url
+            except Exception:
+                pass
+
         src_path = resolve_icon_source_path(item)
         if not src_path:
             return ""
@@ -369,12 +575,12 @@ class LauncherBridge(QObject):
             mtime = int(Path(src_path).stat().st_mtime)
         except OSError:
             mtime = 0
-        cache_key = f"native_clean:{src_path}:{mtime}"
+        cache_key = f"native_w11:{src_path}:{mtime}"
         if cache_key in self._icon_url_cache:
             return self._icon_url_cache[cache_key]
         try:
             digest = hashlib.md5(cache_key.encode("utf-8")).hexdigest()[:12]
-            out_png = self._ctx.cache_dir / f"native_clean_{digest}.png"
+            out_png = self._ctx.cache_dir / f"native_w11_{digest}.png"
             if not out_png.is_file():
                 pix = self._extract_clean_pixmap(src_path)
                 if not pix.isNull():
