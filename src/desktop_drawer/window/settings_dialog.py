@@ -52,6 +52,11 @@ class SettingsDialog(QObject):
     def show_for(self, card_id: str = "") -> None:
         self._root.setProperty("initialCardId", card_id or "")
         self._root.setVisible(True)
+        try:
+            self._root.showNormal()
+            self._root.raise_()
+        except Exception:
+            pass
         self._root.requestActivate()
 
     def hide(self) -> None:

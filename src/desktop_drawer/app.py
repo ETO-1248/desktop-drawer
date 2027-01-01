@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import sys
+import ctypes
 from pathlib import Path
+import sys
 
 from PySide6.QtWidgets import QApplication
 
@@ -19,8 +20,21 @@ from desktop_drawer.window.drawer_window import DrawerUiController, DrawerWindow
 from desktop_drawer.window.settings_dialog import SettingsDialog
 from desktop_drawer.window.tray import TrayIcon
 
+_WINDOWS_APP_ID = "DeskDrawer.DesktopDrawer.App"
+
+
+def _set_windows_app_id() -> None:
+    """为 Windows 进程设置独立 AppUserModelID，避免任务栏与托盘被归并到 python.exe。"""
+    if sys.platform != "win32":
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(_WINDOWS_APP_ID)
+    except Exception:
+        pass
+
 
 def main(argv: list[str] | None = None) -> int:
+    _set_windows_app_id()
     app = QApplication(sys.argv if argv is None else argv)
     app.setApplicationName("DeskDrawer")
     app.setApplicationDisplayName("DeskDrawer")
@@ -55,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     controller = DrawerUiController(host, app=app, loaded_fonts=loaded_fonts)
     window = DrawerWindow(controller)
     settings = SettingsDialog(controller)
-    tray = TrayIcon(controller, app)
+    tray = TrayIcon(controller, app, parent=app)
     controller.settingsRequested.connect(settings.show_for)
     app.aboutToQuit.connect(window.release)
     app.aboutToQuit.connect(settings.release)

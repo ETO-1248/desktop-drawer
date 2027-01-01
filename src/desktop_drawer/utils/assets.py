@@ -69,16 +69,27 @@ def preferred_harmony_family(locale: str, loaded_families: list[str] | tuple[str
 
 
 def load_app_icon() -> Any:
-    """加载多分辨率 QIcon（同时包含 .ico 与 .png 以保证托盘/标题栏清晰）。"""
-    from PySide6.QtGui import QIcon
+    """加载多分辨率 QIcon（直接解码 PNG 为多档平滑 QPixmap，避免外部 ICO 插件缺失导致空图标）。"""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QIcon, QPixmap
 
     icon = QIcon()
-    ico = ICONS_DIR / "dr_icon.ico"
     png = ICONS_DIR / "dr_icon.png"
+    if png.is_file():
+        base = QPixmap(str(png))
+        if not base.isNull():
+            for size in (16, 20, 24, 32, 48, 64, 128, 256):
+                scaled = base.scaled(
+                    size,
+                    size,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                icon.addPixmap(scaled)
+            return icon
+    ico = ICONS_DIR / "dr_icon.ico"
     if ico.is_file():
         icon.addFile(str(ico))
-    if png.is_file():
-        icon.addFile(str(png))
     return icon
 
 
