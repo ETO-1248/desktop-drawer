@@ -41,7 +41,8 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONIOENCODING: utf-8
-        run: "$WORKDIR/venv/bin/python" -m pytest tests -q -p no:cacheprovider
+        run: |
+          "$WORKDIR/venv/bin/python" -m pytest tests -q -p no:cacheprovider
 
       - name: Inspect .deb
         run: |
