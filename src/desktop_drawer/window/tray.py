@@ -154,6 +154,34 @@ class _Win32TrayBackend(QObject):
         fallback = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
         return int(fallback), False
 
+    def _process_integrity_label(self) -> str:
+        """读取当前进程完整性级别（Low=4096 / Medium=8192 / High=12288），用于定位 UIPI 拒绝访问。"""
+        try:
+            import win32security  # type: ignore[import-not-found]
+
+            token = win32security.OpenProcessToken(
+                self._win32api.GetCurrentProcess(),
+                win32security.TOKEN_QUERY,
+            )
+            try:
+                sid, _attrs = win32security.GetTokenInformation(
+                    token, win32security.TokenIntegrityLevel
+                )
+                rid = int(sid.GetSubAuthority(sid.GetSubAuthorityCount() - 1))
+            finally:
+                self._win32api.CloseHandle(token)
+            if rid < 0x1000:
+                return f"Untrusted ({rid})"
+            if rid < 0x2000:
+                return f"Low ({rid})"
+            if rid < 0x3000:
+                return f"Medium ({rid})"
+            if rid < 0x4000:
+                return f"High ({rid})"
+            return f"System ({rid})"
+        except Exception:
+            return "Unknown"
+
     def _add_icon(self) -> None:
         if not self._hwnd or self._added:
             return
@@ -165,6 +193,17 @@ class _Win32TrayBackend(QObject):
             self._added = True
             _diag(f"Win32 Shell_NotifyIcon(NIM_ADD) OK (hwnd={self._hwnd}, hicon={self._hicon})")
         except Exception as exc:
+            winerr = getattr(exc, "winerror", None)
+            if winerr == 5:
+                level = self._process_integrity_label()
+                self._retry_left = 0
+                _diag(
+                    f"Win32 Shell_NotifyIcon(NIM_ADD) 被 Windows UIPI 拒绝访问 (ERROR_ACCESS_DENIED=5)，"
+                    f"当前进程完整性级别: {level}。"
+                    f"通常是因为工作目录或 .venv 被沙箱打上了 Low Integrity 标签（或 explorer.exe 以更高权限运行），"
+                    f"请用 icacls 重置目录完整性为 Medium 或在普通目录重建 .venv。"
+                )
+                return
             _diag(f"Win32 Shell_NotifyIcon(NIM_ADD) failed (retries={self._retry_left}): {exc}")
             if self._retry_left > 0:
                 self._retry_left -= 1

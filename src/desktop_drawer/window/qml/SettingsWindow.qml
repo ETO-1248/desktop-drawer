@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls as QQC
+import QtQuick.Controls.Basic as QQC
 import QtQuick.Layouts
 import RinUI
 
