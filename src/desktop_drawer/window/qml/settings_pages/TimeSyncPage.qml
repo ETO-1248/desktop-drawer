@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import RinUI
+import DeskDrawerUI
 
 // 独立顶级页面：时间与校时（本地时间 / NTP 网络校时，不修改操作系统时钟）
 FluentPage {
@@ -77,7 +78,7 @@ FluentPage {
             title: ctrl.strings["settings.time.sourceTitle"] || "Time source"
             description: ctrl.strings["settings.time.sourceDesc"] || ""
 
-            ComboBox {
+            ScrollComboBox {
                 Layout.preferredWidth: 200
                 model: [
                     ctrl.strings["settings.time.source.local"] || "Local time",
@@ -148,7 +149,7 @@ FluentPage {
             width: parent.width
             enabled: ctrl.ntpAutoSync
             icon.name: "ic_fluent_clock_toolbox_20_regular"
-            title: ctrl.strings["settings.time.intervalTitle"] || "Calibration interval (min)"
+            title: ctrl.strings["settings.time.intervalTitle"] || "Calibration interval"
             description: ctrl.strings["settings.time.intervalDesc"] || ""
 
             SpinBox {
@@ -179,8 +180,8 @@ FluentPage {
                     ? ctrl.ntpLastSync
                     : (ctrl.strings["settings.time.neverSynced"] || "Never synced"))
 
-            ComboBox {
-                Layout.preferredWidth: 150
+            ScrollComboBox {
+                Layout.preferredWidth: 260
                 model: {
                     const list = ctrl.ntpTimezones || []
                     const out = []

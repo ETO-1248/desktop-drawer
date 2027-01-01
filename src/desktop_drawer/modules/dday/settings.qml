@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import RinUI
+import DeskDrawerUI
 
 // 官方倒计日模块总控设置片段（RinUI CalendarDatePicker + 新增向导 Modal + 轮换周期）
 Column {
@@ -114,7 +115,7 @@ Column {
         icon.name: "ic_fluent_timer_20_regular"
         title: root.t("dday.settings.mode", "Counting mode")
 
-        ComboBox {
+        ScrollComboBox {
             Layout.preferredWidth: 220
             model: [
                 root.t("dday.settings.mode.auto", "Auto"),
@@ -166,7 +167,7 @@ Column {
         RowLayout {
             spacing: 8
 
-            ComboBox {
+            ScrollComboBox {
                 id: presetCombo
                 Layout.preferredWidth: 120
                 model: [
@@ -330,7 +331,7 @@ Column {
                     text: root.t("dday.settings.mode", "Counting mode")
                 }
 
-                ComboBox {
+                ScrollComboBox {
                     id: wizardModeCombo
                     Layout.fillWidth: true
                     model: [

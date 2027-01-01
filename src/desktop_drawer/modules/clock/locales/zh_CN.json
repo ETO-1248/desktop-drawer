@@ -25,7 +25,7 @@
   "clock.ampm.pm": "下午",
   "clock.settings.section": "时间与日期显示",
   "clock.settings.showSeconds": "精确到秒",
-  "clock.settings.showSecondsDesc": "开启后显示秒数（HH:mm:ss），关闭时仅按整分刷新（HH:mm）",
+  "clock.settings.showSecondsDesc": "开启后显示秒数，关闭时按整分刷新",
   "clock.settings.use24Hour": "24 小时制",
   "clock.settings.use24HourDesc": "关闭后切换为 12 小时制并附带上午/下午标识",
   "clock.settings.showLunar": "显示农历",

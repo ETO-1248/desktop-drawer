@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import RinUI
+import DeskDrawerUI
 
 // 官方启动器模块总控设置片段（单/双击切换 + 启动器布局交互画布 + 图标修改与重命名）
 Column {
@@ -172,7 +173,7 @@ Column {
         title: root.t("launcher.settings.openTrigger", "Open trigger")
         description: root.t("launcher.settings.openTriggerDesc", "")
 
-        ComboBox {
+        ScrollComboBox {
             Layout.preferredWidth: 160
             model: [
                 root.t("launcher.settings.trigger.single", "Single click"),

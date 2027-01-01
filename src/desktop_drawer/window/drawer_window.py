@@ -44,7 +44,7 @@ from desktop_drawer.utils.ntp_sync import (
     clamp_tz_offset,
     current_datetime,
     format_sync_timestamp,
-    format_tz_label,
+    format_tz_option,
     query_ntp_offset,
 )
 
@@ -331,12 +331,13 @@ class DrawerUiController(QObject):
     ntpSyncing = Property(bool, _get_ntp_syncing, notify=ntpSyncStateChanged)
 
     def _get_ntp_timezones(self) -> list[dict[str, Any]]:
+        loc = self._i18n.locale
         return [
-            {"offset": offset, "label": format_tz_label(offset)}
+            {"offset": offset, "label": format_tz_option(offset, loc)}
             for offset in TIMEZONE_OFFSETS
         ]
 
-    ntpTimezones = Property("QVariantList", _get_ntp_timezones, constant=True)
+    ntpTimezones = Property("QVariantList", _get_ntp_timezones, notify=stringsChanged)
 
     # ---------- 系统与日志属性 ----------
     def _get_auto_start(self) -> bool:
@@ -1013,6 +1014,7 @@ class DrawerWindow(QObject):
         self._screen_area = screen.availableGeometry() if screen is not None else QRect()
 
         self._rinui = RinUIWindow(None)
+        self._rinui.engine.addImportPath(str(_QML_DIR))
         context = self._rinui.engine.rootContext()
         context.setContextProperty("ctrl", controller)
         context.setContextProperty("host", self)

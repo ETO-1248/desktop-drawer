@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import RinUI
+import DeskDrawerUI
 
 // 严格遵循 Windows 11「设置」页面排版：大标题 + 右上主操作 + 分组小标题 + 紧密堆叠原生 SettingCard（点击 > 进入子页）
 FluentPage {
@@ -83,7 +84,7 @@ FluentPage {
                 text: ctrl.strings["settings.drawers.listSection"] || "Individual drawers"
             }
 
-            ComboBox {
+            ScrollComboBox {
                 Layout.preferredWidth: 132
                 model: [
                     ctrl.strings["settings.filter.all"] || "All",

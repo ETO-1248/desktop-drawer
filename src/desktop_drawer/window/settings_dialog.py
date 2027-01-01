@@ -21,6 +21,7 @@ class SettingsDialog(QObject):
         super().__init__(parent)
         self._controller = controller
         self._rinui = RinUIWindow(None)
+        self._rinui.engine.addImportPath(str(_QML_DIR))
         self._rinui.engine.rootContext().setContextProperty("ctrl", controller)
         self._rinui.load(str(_QML_DIR / "SettingsWindow.qml"))
         self._root = self._rinui.root_window

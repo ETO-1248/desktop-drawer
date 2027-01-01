@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import RinUI
+import DeskDrawerUI
 
 // 官方资讯/公告模块总控设置片段（含多页自动轮换与可自定义轮换间隔）
 Column {
@@ -92,7 +93,7 @@ Column {
         RowLayout {
             spacing: 8
 
-            ComboBox {
+            ScrollComboBox {
                 Layout.preferredWidth: 120
                 model: [
                     "30s",
@@ -177,7 +178,7 @@ Column {
                         onTextEdited: if (root.bridge) root.bridge.updateTag(modelData.index, text)
                     }
 
-                    ComboBox {
+                    ScrollComboBox {
                         Layout.preferredWidth: 140
                         model: [
                             root.t("news.settings.level.info", "Info"),

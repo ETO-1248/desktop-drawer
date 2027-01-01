@@ -25,7 +25,7 @@
   "clock.ampm.pm": "PM",
   "clock.settings.section": "Clock & date display",
   "clock.settings.showSeconds": "Show seconds",
-  "clock.settings.showSecondsDesc": "Display seconds (HH:mm:ss); otherwise updates once per minute (HH:mm)",
+  "clock.settings.showSecondsDesc": "Display seconds when enabled; otherwise updates once per minute",
   "clock.settings.use24Hour": "24-hour clock",
   "clock.settings.use24HourDesc": "Turn off for 12-hour format with AM/PM",
   "clock.settings.showLunar": "Show Chinese lunar date",

@@ -10,15 +10,15 @@
   "news.settings.autoRotate": "多則公告自動輪換",
   "news.settings.autoRotateDesc": "當公告數超過單頁上限時依週期自動翻頁",
   "news.settings.rotateInterval": "輪換時間",
-  "news.settings.rotateIntervalDesc": "可選預設或直接輸入秒數（5 - 86400 秒）",
+  "news.settings.rotateIntervalDesc": "可選常用預設或直接輸入秒數",
   "news.settings.custom": "自訂",
   "news.settings.secondsUnit": "秒",
   "news.settings.listTitle": "公告清單",
   "news.settings.add": "新增公告",
-  "news.settings.tagPlaceholder": "標籤（如 公告）",
+  "news.settings.tagPlaceholder": "標籤",
   "news.settings.textPlaceholder": "輸入公告內文…",
-  "news.settings.level.info": "一般（藍）",
-  "news.settings.level.success": "提示（綠）",
-  "news.settings.level.warning": "注意（黃）",
-  "news.settings.level.urgent": "緊急（紅）"
+  "news.settings.level.info": "一般",
+  "news.settings.level.success": "提示",
+  "news.settings.level.warning": "注意",
+  "news.settings.level.urgent": "緊急"
 }

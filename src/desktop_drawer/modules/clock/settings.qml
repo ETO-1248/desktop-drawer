@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import RinUI
+import DeskDrawerUI
 
 // 官方时间日期模块总控设置片段（由 DrawerDetailPage Loader 注入 bridge）
 Column {
@@ -110,7 +111,7 @@ Column {
         icon.name: "ic_fluent_panel_right_20_regular"
         title: root.t("clock.settings.alignment", "Text alignment")
 
-        ComboBox {
+        ScrollComboBox {
             Layout.preferredWidth: 160
             model: [
                 root.t("clock.settings.align.right", "Right"),

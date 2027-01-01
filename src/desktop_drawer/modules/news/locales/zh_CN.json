@@ -10,15 +10,15 @@
   "news.settings.autoRotate": "多条公告自动轮换",
   "news.settings.autoRotateDesc": "当公告条数超过单页上限时按周期自动翻页",
   "news.settings.rotateInterval": "轮换时间",
-  "news.settings.rotateIntervalDesc": "可选预设或直接填写秒数（5 - 86400 秒）",
+  "news.settings.rotateIntervalDesc": "可选常用预设或直接填写秒数",
   "news.settings.custom": "自定义",
   "news.settings.secondsUnit": "秒",
   "news.settings.listTitle": "公告列表",
   "news.settings.add": "新增公告",
-  "news.settings.tagPlaceholder": "标签（如 公告）",
+  "news.settings.tagPlaceholder": "标签",
   "news.settings.textPlaceholder": "输入公告正文内容…",
-  "news.settings.level.info": "常规（蓝）",
-  "news.settings.level.success": "提示（绿）",
-  "news.settings.level.warning": "注意（黄）",
-  "news.settings.level.urgent": "紧急（红）"
+  "news.settings.level.info": "常规",
+  "news.settings.level.success": "提示",
+  "news.settings.level.warning": "注意",
+  "news.settings.level.urgent": "紧急"
 }

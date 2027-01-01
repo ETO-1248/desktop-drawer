@@ -13,6 +13,126 @@ DEFAULT_TZ_OFFSET = 8  # UTC+8 北京时间
 _NTP_EPOCH_DELTA = 2208988800  # 1900-01-01 到 1970-01-01 的秒数
 TIMEZONE_OFFSETS: tuple[int, ...] = tuple(range(-12, 15))
 
+# 各整数 UTC 偏移对应的标志性地区/城市（按界面语言本地化）
+TIMEZONE_REGIONS: dict[str, dict[int, str]] = {
+    "zh_CN": {
+        -12: "贝克岛",
+        -11: "美属萨摩亚",
+        -10: "檀香山 / 夏威夷",
+        -9: "安克雷奇",
+        -8: "洛杉矶 / 温哥华",
+        -7: "丹佛 / 凤凰城",
+        -6: "芝加哥 / 墨西哥城",
+        -5: "纽约 / 多伦多",
+        -4: "圣地亚哥 / 哈利法克斯",
+        -3: "圣保罗 / 布宜诺斯艾利斯",
+        -2: "南乔治亚",
+        -1: "亚速尔群岛",
+        0: "伦敦 / 格林威治",
+        1: "巴黎 / 柏林",
+        2: "开罗 / 雅典",
+        3: "莫斯科 / 利雅得",
+        4: "迪拜 / 巴库",
+        5: "卡拉奇 / 塔什干",
+        6: "达卡 / 阿拉木图",
+        7: "曼谷 / 雅加达",
+        8: "北京 / 上海 / 台北 / 新加坡",
+        9: "东京 / 首尔",
+        10: "悉尼 / 墨尔本",
+        11: "努美阿 / 所罗门群岛",
+        12: "奥克兰 / 斐济",
+        13: "汤加 / 萨摩亚",
+        14: "圣诞岛 / 基里巴斯",
+    },
+    "zh_TW": {
+        -12: "貝克島",
+        -11: "美屬薩摩亞",
+        -10: "檀香山 / 夏威夷",
+        -9: "安克拉治",
+        -8: "洛杉磯 / 溫哥華",
+        -7: "丹佛 / 鳳凰城",
+        -6: "芝加哥 / 墨西哥城",
+        -5: "紐約 / 多倫多",
+        -4: "聖地牙哥 / 哈利法克斯",
+        -3: "聖保羅 / 布宜諾斯艾利斯",
+        -2: "南喬治亞",
+        -1: "亞速爾群島",
+        0: "倫敦 / 格林威治",
+        1: "巴黎 / 柏林",
+        2: "開羅 / 雅典",
+        3: "莫斯科 / 利雅德",
+        4: "杜拜 / 巴庫",
+        5: "喀拉蚩 / 塔什干",
+        6: "達卡 / 阿拉木圖",
+        7: "曼谷 / 雅加達",
+        8: "台北 / 香港 / 北京 / 新加坡",
+        9: "東京 / 首爾",
+        10: "雪梨 / 墨爾本",
+        11: "努美阿 / 索羅門群島",
+        12: "奧克蘭 / 斐濟",
+        13: "東加 / 薩摩亞",
+        14: "聖誕島 / 吉里巴斯",
+    },
+    "ja_JP": {
+        -12: "ベーカー島",
+        -11: "アメリカ領サモア",
+        -10: "ホノルル / ハワイ",
+        -9: "アンカレッジ",
+        -8: "ロサンゼルス / バンクーバー",
+        -7: "デンバー / フェニックス",
+        -6: "シカゴ / メキシコシティ",
+        -5: "ニューヨーク / トロント",
+        -4: "サンティアゴ / ハリファックス",
+        -3: "サンパウロ / ブエノスアイレス",
+        -2: "サウスジョージア",
+        -1: "アゾレス諸島",
+        0: "ロンドン / グリニッジ",
+        1: "パリ / ベルリン",
+        2: "カイロ / アテネ",
+        3: "モスクワ / リヤド",
+        4: "ドバイ / バクー",
+        5: "カラチ / タシュケント",
+        6: "ダッカ / アルマトイ",
+        7: "バンコク / ジャカルタ",
+        8: "北京 / 台北 / シンガポール",
+        9: "東京 / ソウル",
+        10: "シドニー / メルボルン",
+        11: "ヌメア / ソロモン諸島",
+        12: "オークランド / フィジー",
+        13: "トンガ / サモア",
+        14: "キリスィマスィ / キリバス",
+    },
+    "en_US": {
+        -12: "Baker Island",
+        -11: "American Samoa",
+        -10: "Honolulu / Hawaii",
+        -9: "Anchorage",
+        -8: "Los Angeles / Vancouver",
+        -7: "Denver / Phoenix",
+        -6: "Chicago / Mexico City",
+        -5: "New York / Toronto",
+        -4: "Santiago / Halifax",
+        -3: "São Paulo / Buenos Aires",
+        -2: "South Georgia",
+        -1: "Azores",
+        0: "London / Greenwich",
+        1: "Paris / Berlin",
+        2: "Cairo / Athens",
+        3: "Moscow / Riyadh",
+        4: "Dubai / Baku",
+        5: "Karachi / Tashkent",
+        6: "Dhaka / Almaty",
+        7: "Bangkok / Jakarta",
+        8: "Beijing / Taipei / Singapore",
+        9: "Tokyo / Seoul",
+        10: "Sydney / Melbourne",
+        11: "Nouméa / Solomon Is.",
+        12: "Auckland / Fiji",
+        13: "Tonga / Samoa",
+        14: "Kiritimati / Kiribati",
+    },
+}
+
 
 @dataclass(frozen=True, slots=True)
 class NtpSyncResult:
@@ -30,6 +150,15 @@ def format_tz_label(offset_hours: int) -> str:
     clamped = max(-12, min(14, int(offset_hours)))
     sign = "+" if clamped >= 0 else ""
     return f"UTC{sign}{clamped}"
+
+
+def format_tz_option(offset_hours: int, locale: str = "zh_CN") -> str:
+    """将时区偏移格式化为带标志性地区名的下拉选项标签。"""
+    clamped = max(-12, min(14, int(offset_hours)))
+    base = format_tz_label(clamped)
+    table = TIMEZONE_REGIONS.get(locale) or TIMEZONE_REGIONS["en_US"]
+    region = table.get(clamped, "")
+    return f"{base}  {region}" if region else base
 
 
 def clamp_tz_offset(value: object, default: int = DEFAULT_TZ_OFFSET) -> int:

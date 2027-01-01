@@ -21,7 +21,7 @@
   "banner.settings.color.rose": "Rose red",
   "banner.settings.fontFamily": "Font family",
   "banner.settings.fontDefault": "Follow app font",
-  "banner.settings.slidesSection": "Banner slides (per-slide styling)",
+  "banner.settings.slidesSection": "Banner slides",
   "banner.settings.addSlide": "Add slide",
   "banner.settings.preview": "Preview",
   "banner.settings.slidePlaceholder": "Type Markdown text, e.g. **bold** or *italic*...",

@@ -21,7 +21,7 @@
   "banner.settings.color.rose": "玫瑰红",
   "banner.settings.fontFamily": "展示字体",
   "banner.settings.fontDefault": "跟随全局字体",
-  "banner.settings.slidesSection": "标语内容列表（每条可独立设置样式）",
+  "banner.settings.slidesSection": "标语内容列表",
   "banner.settings.addSlide": "新增标语",
   "banner.settings.preview": "预览",
   "banner.settings.slidePlaceholder": "输入支持 Markdown 的标语，如 **重点强调** 或 *斜体*…",

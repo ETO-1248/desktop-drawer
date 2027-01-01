@@ -31,10 +31,12 @@ from desktop_drawer.utils.i18n import LocaleManager
 from desktop_drawer.utils.logging_ctl import configure_logging, delete_logs
 from desktop_drawer.utils.ntp_sync import (
     DEFAULT_NTP_SERVER,
+    TIMEZONE_OFFSETS,
     _NTP_EPOCH_DELTA,
     current_datetime,
     format_sync_timestamp,
     format_tz_label,
+    format_tz_option,
     query_ntp_offset,
 )
 
@@ -216,6 +218,29 @@ class FourLocaleParityTest(unittest.TestCase):
 
         lm_auto_hk = LocaleManager(_SRC_ROOT / "locales", language="auto", system_locale="zh_HK")
         self.assertEqual(lm_auto_hk.locale, "zh_TW")
+
+    def test_timezone_options_have_iconic_regions_in_all_locales(self) -> None:
+        for lang in _LANGUAGES:
+            for offset in TIMEZONE_OFFSETS:
+                opt = format_tz_option(offset, lang)
+                prefix = format_tz_label(offset)
+                self.assertTrue(opt.startswith(prefix), f"Missing UTC prefix in {lang} {offset}: {opt}")
+                self.assertGreater(len(opt), len(prefix) + 2, f"Missing region name in {lang} {offset}: {opt}")
+        self.assertIn("北京", format_tz_option(8, "zh_CN"))
+        self.assertIn("東京", format_tz_option(9, "ja_JP"))
+        self.assertIn("London", format_tz_option(0, "en_US"))
+
+    def test_all_settings_comboboxes_use_scroll_wrapper(self) -> None:
+        qml_files = list((_SRC_ROOT / "window" / "qml" / "settings_pages").glob("*.qml"))
+        qml_files.extend(_SRC_ROOT.glob("modules/*/settings.qml"))
+        for path in qml_files:
+            content = path.read_text(encoding="utf-8")
+            for idx, line in enumerate(content.splitlines(), start=1):
+                stripped = line.strip()
+                self.assertFalse(
+                    stripped.startswith("ComboBox {"),
+                    f"Raw ComboBox found in {path}:{idx}; use ScrollComboBox instead",
+                )
 
 
 if __name__ == "__main__":

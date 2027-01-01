@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import RinUI
+import DeskDrawerUI
 
 // 官方文字/标语模块总控设置片段（每条标语支持独立的换行/滚动、字号与文字颜色）
 Column {
@@ -62,7 +63,7 @@ Column {
         icon.name: "ic_fluent_text_align_left_20_regular"
         title: root.t("banner.settings.fontFamily", "Font family")
 
-        ComboBox {
+        ScrollComboBox {
             Layout.preferredWidth: 200
             model: {
                 const labels = []
@@ -195,7 +196,7 @@ Column {
                             text: root.t("banner.settings.overflow", "Display")
                         }
 
-                        ComboBox {
+                        ScrollComboBox {
                             Layout.preferredWidth: 120
                             model: [
                                 root.t("banner.settings.overflow.wrap", "Auto wrap"),
@@ -248,7 +249,7 @@ Column {
                             text: root.t("banner.settings.colorPreset", "Color")
                         }
 
-                        ComboBox {
+                        ScrollComboBox {
                             Layout.preferredWidth: 120
                             model: [
                                 root.t("banner.settings.color.theme", "Follow theme"),

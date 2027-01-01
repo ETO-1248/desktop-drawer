@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import RinUI
+import DeskDrawerUI
 
 // 严格遵循 Windows 11「设置」页面排版：分组副标题（外观与语言 / 系统与启动 / 日志与诊断）+ 紧密堆叠 SettingCard
 FluentPage {
@@ -53,7 +54,7 @@ FluentPage {
             icon.name: "ic_fluent_translate_20_regular"
             title: ctrl.strings["settings.general.language"] || "Language"
 
-            ComboBox {
+            ScrollComboBox {
                 Layout.preferredWidth: 220
                 model: [
                     ctrl.strings["settings.language.auto"] || "Auto",
@@ -72,7 +73,7 @@ FluentPage {
             icon.name: "ic_fluent_color_20_regular"
             title: ctrl.strings["settings.general.theme"] || "Theme"
 
-            ComboBox {
+            ScrollComboBox {
                 Layout.preferredWidth: 220
                 model: [
                     ctrl.strings["settings.theme.auto"] || "Auto",
@@ -90,11 +91,11 @@ FluentPage {
             title: ctrl.strings["settings.general.font"] || "Application font"
             description: ctrl.strings["settings.general.fontDesc"] || ""
 
-            ComboBox {
+            ScrollComboBox {
                 Layout.preferredWidth: 240
                 property var fontChoices: [""].concat(ctrl.availableFonts || [])
                 model: {
-                    const labels = [ctrl.strings["settings.general.fontBuiltin"] || "HarmonyOS Sans (Built-in)"]
+                    const labels = [ctrl.strings["settings.general.fontBuiltin"] || "HarmonyOS Sans"]
                     const list = ctrl.availableFonts || []
                     for (let i = 0; i < list.length; ++i)
                         labels.push(list[i])
@@ -118,7 +119,7 @@ FluentPage {
             icon.name: "ic_fluent_align_bottom_20_regular"
             title: ctrl.strings["settings.general.dock"] || "Column dock"
 
-            ComboBox {
+            ScrollComboBox {
                 Layout.preferredWidth: 220
                 model: [
                     ctrl.strings["dock.top"] || "Top",

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import RinUI
+import DeskDrawerUI
 
 // 严格遵循 Windows 11「设置」子页排版：大标题 + 右上保存 + 分组小标题 + 紧密堆叠 SettingCard（左上 ← 返回列表）
 FluentPage {
@@ -110,7 +111,7 @@ FluentPage {
             title: ctrl.strings["settings.banner.overflowTitle"] || "Overflow display mode"
             description: ctrl.strings["settings.banner.overflowDesc"] || ""
 
-            ComboBox {
+            ScrollComboBox {
                 Layout.preferredWidth: 180
                 model: [
                     ctrl.strings["settings.banner.overflow.wrap"] || "Auto wrap",
