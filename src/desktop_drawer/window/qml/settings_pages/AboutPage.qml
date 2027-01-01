@@ -253,9 +253,9 @@ FluentPage {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 implicitHeight: 36
-                icon.name: "ic_fluent_bug_20_regular"
-                text: ctrl.strings["settings.about.issues"] || "Feedback & Issues"
-                onClicked: ctrl.openExternalUrl(ctrl.githubIssuesUrl)
+                icon.name: "ic_fluent_open_20_regular"
+                text: ctrl.strings["settings.about.bilibiliHome"] || "Bilibili Homepage"
+                onClicked: ctrl.openExternalUrl(ctrl.bilibiliUrl)
             }
 
             Button {
@@ -271,31 +271,41 @@ FluentPage {
         Button {
             Layout.fillWidth: true
             implicitHeight: 36
-            icon.name: "ic_fluent_open_20_regular"
-            text: (ctrl.strings["settings.about.bilibiliHome"] || "Bilibili Homepage") + "  ·  " + ctrl.bilibiliUrl
-            onClicked: ctrl.openExternalUrl(ctrl.bilibiliUrl)
+            icon.name: "ic_fluent_bug_20_regular"
+            text: ctrl.strings["settings.about.issues"] || "Feedback & Issues"
+            onClicked: ctrl.openExternalUrl(ctrl.githubIssuesUrl)
         }
     }
 
-    // 4. 开源许可证与使用的开源项目（可折叠卡片，默认折叠）
+    // 4. 开源许可证与使用的开源项目（可折叠卡片，默认折叠，仅保留展开/收起箭头）
     Column {
         Layout.fillWidth: true
         spacing: 4
 
-        SettingCard {
+        Item {
             width: parent.width
-            clickable: true
-            icon.name: "ic_fluent_code_20_regular"
-            title: ctrl.strings["settings.about.openSourceSection"] || "License & Open Source Projects"
-            description: ctrl.strings["settings.about.openSourceSummary"] || "Click to expand MIT license and third-party open-source projects"
-            onClicked: page.openSourceExpanded = !page.openSourceExpanded
+            implicitHeight: openSourceHeaderCard.implicitHeight
 
-            IconWidget {
-                icon: page.openSourceExpanded
-                    ? "ic_fluent_chevron_up_20_regular"
-                    : "ic_fluent_chevron_down_20_regular"
-                size: 16
-                color: Theme.currentTheme.colors.textSecondaryColor
+            SettingCard {
+                id: openSourceHeaderCard
+                width: parent.width
+                icon.name: "ic_fluent_code_20_regular"
+                title: ctrl.strings["settings.about.openSourceSection"] || "License & Open Source Projects"
+                description: ctrl.strings["settings.about.openSourceSummary"] || "Click to expand MIT license and third-party open-source projects"
+
+                IconWidget {
+                    icon: page.openSourceExpanded
+                        ? "ic_fluent_chevron_up_20_regular"
+                        : "ic_fluent_chevron_down_20_regular"
+                    size: 16
+                    color: Theme.currentTheme.colors.textSecondaryColor
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: page.openSourceExpanded = !page.openSourceExpanded
             }
         }
 
