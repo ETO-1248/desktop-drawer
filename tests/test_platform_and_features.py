@@ -441,6 +441,36 @@ class FourLocaleParityTest(unittest.TestCase):
         self.assertEqual(read_app_version(), "0.1.0-alpha.1")
         self.assertEqual(BILIBILI_URL, "https://b23.tv/VaU04F1")
 
+    def test_settings_performance_and_memory_reclaim(self) -> None:
+        detail_qml = (_SRC_ROOT / "window" / "qml" / "settings_pages" / "DrawerDetailPage.qml").read_text(encoding="utf-8")
+        self.assertIn("asynchronous: true", detail_qml)
+        self.assertIn("StackView.onRemoved:", detail_qml)
+        self.assertIn("moduleSettingsLoader.active = false", detail_qml)
+
+        settings_win_qml = (_SRC_ROOT / "window" / "qml" / "SettingsWindow.qml").read_text(encoding="utf-8")
+        self.assertIn("settingsHost.reclaimMemory(fullReclaim)", settings_win_qml)
+        self.assertIn("reclaimTimer.restart()", settings_win_qml)
+
+        settings_dialog_py = (_SRC_ROOT / "window" / "settings_dialog.py").read_text(encoding="utf-8")
+        self.assertIn("def reclaimMemory(", settings_dialog_py)
+        self.assertIn("collectGarbage()", settings_dialog_py)
+        self.assertIn("trimComponentCache()", settings_dialog_py)
+        self.assertIn("releaseResources()", settings_dialog_py)
+
+        combo_qml = (_SRC_ROOT / "window" / "qml" / "DeskDrawerUI" / "ScrollComboBox.qml").read_text(encoding="utf-8")
+        self.assertNotIn("Component.onCompleted: _installScrollBar()", combo_qml)
+
+        for rel in (
+            "modules/dday/settings.qml",
+            "modules/weather/settings.qml",
+            "modules/schedule/settings.qml",
+            "modules/launcher/settings.qml",
+            "window/qml/settings_pages/AboutPage.qml",
+        ):
+            qml = (_SRC_ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("sourceComponent: Dialog {", qml, msg=f"{rel} should lazy-load Dialogs")
+            self.assertIn("onClosed:", qml, msg=f"{rel} should unload Dialog Loader on close")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -226,12 +226,9 @@ Column {
             icon.name: "ic_fluent_add_20_regular"
             text: root.t("dday.settings.add", "Add event")
             onClicked: {
-                wizardTitle.text = ""
-                var def = new Date()
-                def.setDate(def.getDate() + 30)
-                wizardDatePicker.selectedDate = def
-                wizardModeCombo.currentIndex = 0
-                addWizardDialog.open()
+                addWizardDialogLoader.active = true
+                if (addWizardDialogLoader.item)
+                    addWizardDialogLoader.item.openFresh()
             }
         }
     }
@@ -276,92 +273,107 @@ Column {
         }
     }
 
-    // 新增倒计日事件 Modal 向导
-    Dialog {
-        id: addWizardDialog
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        modal: true
-        title: root.t("dday.settings.addWizardTitle", "Add Countdown Event")
+    // 新增倒计日事件 Modal 向导（按需懒加载，关闭后自动销毁释放日历控件内存）
+    Loader {
+        id: addWizardDialogLoader
+        active: false
+        sourceComponent: Dialog {
+            id: addWizardDialog
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            modal: true
+            title: root.t("dday.settings.addWizardTitle", "Add Countdown Event")
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 360
-            spacing: 12
+            function openFresh() {
+                wizardTitle.text = ""
+                var def = new Date()
+                def.setDate(def.getDate() + 30)
+                wizardDatePicker.selectedDate = def
+                wizardModeCombo.currentIndex = 0
+                open()
+            }
+
+            onClosed: addWizardDialogLoader.active = false
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 4
+                Layout.preferredWidth: 360
+                spacing: 12
 
-                Text {
-                    typography: Typography.BodyStrong
-                    text: root.t("dday.settings.eventTitle", "Event title")
-                }
-
-                TextField {
-                    id: wizardTitle
+                ColumnLayout {
                     Layout.fillWidth: true
-                    placeholderText: root.t("dday.settings.eventPlaceholder", "")
-                }
-            }
+                    spacing: 4
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 4
-
-                Text {
-                    typography: Typography.BodyStrong
-                    text: root.t("dday.settings.targetDate", "Target date")
-                }
-
-                CalendarDatePicker {
-                    id: wizardDatePicker
-                    Layout.fillWidth: true
-                    textFormat: "yyyy-MM-dd"
-                    placeholderText: root.t("dday.settings.pickDate", "Pick a date")
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 4
-
-                Text {
-                    typography: Typography.BodyStrong
-                    text: root.t("dday.settings.mode", "Counting mode")
-                }
-
-                ScrollComboBox {
-                    id: wizardModeCombo
-                    Layout.fillWidth: true
-                    model: [
-                        root.t("dday.settings.mode.auto", "Auto"),
-                        root.t("dday.settings.mode.countdown", "Countdown only"),
-                        root.t("dday.settings.mode.countup", "Count-up only")
-                    ]
-                }
-            }
-        }
-
-        footer: DialogButtonBox {
-            Button {
-                text: root.t("dday.settings.cancel", "Cancel")
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-                onClicked: addWizardDialog.reject()
-            }
-
-            Button {
-                highlighted: true
-                text: root.t("dday.settings.confirmAdd", "Confirm")
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-                onClicked: {
-                    if (root.bridge) {
-                        var modes = ["auto", "countdown", "countup"]
-                        var mode = modes[Math.max(0, wizardModeCombo.currentIndex)]
-                        var iso = root.formatIsoDate(wizardDatePicker.selectedDate)
-                        root.bridge.addEventWithMode(wizardTitle.text, iso, mode)
+                    Text {
+                        typography: Typography.BodyStrong
+                        text: root.t("dday.settings.eventTitle", "Event title")
                     }
-                    addWizardDialog.accept()
+
+                    TextField {
+                        id: wizardTitle
+                        Layout.fillWidth: true
+                        placeholderText: root.t("dday.settings.eventPlaceholder", "")
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Text {
+                        typography: Typography.BodyStrong
+                        text: root.t("dday.settings.targetDate", "Target date")
+                    }
+
+                    CalendarDatePicker {
+                        id: wizardDatePicker
+                        Layout.fillWidth: true
+                        textFormat: "yyyy-MM-dd"
+                        placeholderText: root.t("dday.settings.pickDate", "Pick a date")
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Text {
+                        typography: Typography.BodyStrong
+                        text: root.t("dday.settings.mode", "Counting mode")
+                    }
+
+                    ScrollComboBox {
+                        id: wizardModeCombo
+                        Layout.fillWidth: true
+                        model: [
+                            root.t("dday.settings.mode.auto", "Auto"),
+                            root.t("dday.settings.mode.countdown", "Countdown only"),
+                            root.t("dday.settings.mode.countup", "Count-up only")
+                        ]
+                    }
+                }
+            }
+
+            footer: DialogButtonBox {
+                Button {
+                    text: root.t("dday.settings.cancel", "Cancel")
+                    DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+                    onClicked: addWizardDialog.reject()
+                }
+
+                Button {
+                    highlighted: true
+                    text: root.t("dday.settings.confirmAdd", "Confirm")
+                    DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+                    onClicked: {
+                        if (root.bridge) {
+                            var modes = ["auto", "countdown", "countup"]
+                            var mode = modes[Math.max(0, wizardModeCombo.currentIndex)]
+                            var iso = root.formatIsoDate(wizardDatePicker.selectedDate)
+                            root.bridge.addEventWithMode(wizardTitle.text, iso, mode)
+                        }
+                        addWizardDialog.accept()
+                    }
                 }
             }
         }

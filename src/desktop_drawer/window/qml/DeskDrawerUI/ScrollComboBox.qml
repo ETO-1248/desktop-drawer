@@ -90,8 +90,7 @@ Rin.ComboBox {
         }
     }
 
-    Component.onCompleted: _installScrollBar()
-
+    // 懒挂载：仅在首次展开下拉菜单时创建自定义滚动条，降低切页初始化开销
     Connections {
         target: control.popup
         ignoreUnknownSignals: true

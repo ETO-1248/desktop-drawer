@@ -141,11 +141,11 @@ Column {
                 icon.name: "ic_fluent_search_20_regular"
                 text: root.t("weather.settings.chooseCityBtn", "Choose city")
                 onClicked: {
-                    modalSearchField.text = ""
                     if (root.bridge)
                         root.bridge.clearSearch()
-                    cityPickerDialog.open()
-                    modalSearchField.forceActiveFocus()
+                    cityPickerDialogLoader.active = true
+                    if (cityPickerDialogLoader.item)
+                        cityPickerDialogLoader.item.openFresh()
                 }
             }
         }
@@ -377,139 +377,151 @@ Column {
 
     Item { width: 1; height: 8 }
 
-    // 城市搜索与选择弹窗（小米天气 / wttr.in）
-    Dialog {
-        id: cityPickerDialog
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        modal: true
-        title: root.t("weather.settings.chooseCityTitle", "Choose City")
+    // 城市搜索与选择弹窗（按需懒加载，关闭后销毁释放 ListView 内存）
+    Loader {
+        id: cityPickerDialogLoader
+        active: false
+        sourceComponent: Dialog {
+            id: cityPickerDialog
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            modal: true
+            title: root.t("weather.settings.chooseCityTitle", "Choose City")
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 420
-            spacing: 10
+            function openFresh() {
+                modalSearchField.text = ""
+                open()
+                modalSearchField.forceActiveFocus()
+            }
 
-            RowLayout {
+            onClosed: cityPickerDialogLoader.active = false
+
+            ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                Layout.preferredWidth: 420
+                spacing: 10
 
-                TextField {
-                    id: modalSearchField
+                RowLayout {
                     Layout.fillWidth: true
-                    placeholderText: root.t("weather.settings.searchPlaceholder", "Enter city name")
-                    onAccepted: if (root.bridge) root.bridge.searchCity(text)
+                    spacing: 8
+
+                    TextField {
+                        id: modalSearchField
+                        Layout.fillWidth: true
+                        placeholderText: root.t("weather.settings.searchPlaceholder", "Enter city name")
+                        onAccepted: if (root.bridge) root.bridge.searchCity(text)
+                    }
+
+                    Button {
+                        highlighted: true
+                        enabled: !(root.bridge && root.bridge.searching)
+                        icon.name: "ic_fluent_search_20_regular"
+                        text: root.t("weather.settings.searchBtn", "Search")
+                        onClicked: if (root.bridge) root.bridge.searchCity(modalSearchField.text)
+                    }
                 }
 
-                Button {
-                    highlighted: true
-                    enabled: !(root.bridge && root.bridge.searching)
-                    icon.name: "ic_fluent_search_20_regular"
-                    text: root.t("weather.settings.searchBtn", "Search")
-                    onClicked: if (root.bridge) root.bridge.searchCity(modalSearchField.text)
-                }
-            }
-
-            Text {
-                Layout.fillWidth: true
-                typography: Typography.Caption
-                color: Theme.currentTheme.colors.textSecondaryColor
-                text: {
-                    if (!root.bridge)
-                        return ""
-                    if (root.bridge.searching)
-                        return root.t("weather.settings.searching", "Searching…")
-                    if (root.bridge.hasSearched && (root.bridge.searchResults || []).length === 0)
-                        return root.t("weather.settings.noSearchResult", "No matching city found")
-                    if ((root.bridge.searchResults || []).length > 0)
-                        return root.t("weather.settings.searchResultHint", "Click a city below to apply")
-                    return root.t("weather.settings.presetHint", "Search above or pick a common city")
-                }
-            }
-
-            Frame {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 240
-                padding: 4
-
-                ListView {
-                    id: cityResultList
-                    anchors.fill: parent
-                    clip: true
-                    spacing: 2
-                    model: {
+                Text {
+                    Layout.fillWidth: true
+                    typography: Typography.Caption
+                    color: Theme.currentTheme.colors.textSecondaryColor
+                    text: {
                         if (!root.bridge)
-                            return []
-                        const res = root.bridge.searchResults || []
-                        if (res.length > 0)
-                            return res
-                        if (root.bridge.hasSearched)
-                            return []
-                        return root.bridge.presetCities || []
+                            return ""
+                        if (root.bridge.searching)
+                            return root.t("weather.settings.searching", "Searching…")
+                        if (root.bridge.hasSearched && (root.bridge.searchResults || []).length === 0)
+                            return root.t("weather.settings.noSearchResult", "No matching city found")
+                        if ((root.bridge.searchResults || []).length > 0)
+                            return root.t("weather.settings.searchResultHint", "Click a city below to apply")
+                        return root.t("weather.settings.presetHint", "Search above or pick a common city")
                     }
+                }
 
-                    ScrollBar.vertical: ScrollBar {
-                        policy: ScrollBar.AsNeeded
-                    }
+                Frame {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 240
+                    padding: 4
 
-                    delegate: Rectangle {
-                        id: cityRow
-                        width: cityResultList.width - 10
-                        height: 36
-                        radius: 6
-                        color: cityRowMouse.containsMouse
-                            ? Theme.currentTheme.colors.subtleSecondaryColor
-                            : "transparent"
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 8
-
-                            Text {
-                                typography: Typography.BodyStrong
-                                color: Theme.currentTheme.colors.textColor
-                                text: modelData.name || ""
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                typography: Typography.Caption
-                                color: Theme.currentTheme.colors.textSecondaryColor
-                                elide: Text.ElideRight
-                                text: modelData.region || ""
-                            }
+                    ListView {
+                        id: cityResultList
+                        anchors.fill: parent
+                        clip: true
+                        spacing: 2
+                        model: {
+                            if (!root.bridge)
+                                return []
+                            const res = root.bridge.searchResults || []
+                            if (res.length > 0)
+                                return res
+                            if (root.bridge.hasSearched)
+                                return []
+                            return root.bridge.presetCities || []
                         }
 
-                        MouseArea {
-                            id: cityRowMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                if (root.bridge) {
-                                    root.bridge.selectCityWithKey(
-                                        modelData.name || "",
-                                        modelData.region || "",
-                                        Number(modelData.latitude || 0),
-                                        Number(modelData.longitude || 0),
-                                        modelData.location_key || ""
-                                    )
+                        ScrollBar.vertical: ScrollBar {
+                            policy: ScrollBar.AsNeeded
+                        }
+
+                        delegate: Rectangle {
+                            id: cityRow
+                            width: cityResultList.width - 10
+                            height: 36
+                            radius: 6
+                            color: cityRowMouse.containsMouse
+                                ? Theme.currentTheme.colors.subtleSecondaryColor
+                                : "transparent"
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                spacing: 8
+
+                                Text {
+                                    typography: Typography.BodyStrong
+                                    color: Theme.currentTheme.colors.textColor
+                                    text: modelData.name || ""
                                 }
-                                cityPickerDialog.accept()
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    typography: Typography.Caption
+                                    color: Theme.currentTheme.colors.textSecondaryColor
+                                    elide: Text.ElideRight
+                                    text: modelData.region || ""
+                                }
+                            }
+
+                            MouseArea {
+                                id: cityRowMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (root.bridge) {
+                                        root.bridge.selectCityWithKey(
+                                            modelData.name || "",
+                                            modelData.region || "",
+                                            Number(modelData.latitude || 0),
+                                            Number(modelData.longitude || 0),
+                                            modelData.location_key || ""
+                                        )
+                                    }
+                                    cityPickerDialog.accept()
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
-        footer: DialogButtonBox {
-            Button {
-                text: root.t("weather.settings.cancel", "Cancel")
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-                onClicked: cityPickerDialog.reject()
+            footer: DialogButtonBox {
+                Button {
+                    text: root.t("weather.settings.cancel", "Cancel")
+                    DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+                    onClicked: cityPickerDialog.reject()
+                }
             }
         }
     }

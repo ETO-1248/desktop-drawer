@@ -334,6 +334,24 @@ FluentWindow {
                 )
             }
             win.lastVisitedPage = nextPage
+            // 等 333ms 切页过渡动画结束后回收被替换的旧页面，避免连续切换抽屉时内存堆积
+            reclaimTimer.fullReclaim = false
+            reclaimTimer.interval = 480
+            reclaimTimer.restart()
+        }
+    }
+
+    Timer {
+        id: reclaimTimer
+        interval: 480
+        repeat: false
+        property bool fullReclaim: false
+        onTriggered: {
+            if (typeof settingsHost !== "undefined" && settingsHost) {
+                settingsHost.reclaimMemory(fullReclaim)
+            } else {
+                gc()
+            }
         }
     }
 
@@ -369,6 +387,7 @@ FluentWindow {
         confirmModalTimer.stop()
         confirmDialog.close()
         if (visible) {
+            reclaimTimer.stop()
             syncGlobalFont()
             suppressPageToast = true
             refreshRows()
@@ -379,6 +398,15 @@ FluentWindow {
                 win.lastVisitedPage = String(navigationView.currentPage || "")
                 win.suppressPageToast = false
             })
+        } else {
+            // 关闭总控后切回轻量首页并释放隐藏窗口的组件缓存与 GPU 离屏纹理
+            suppressPageToast = true
+            if (String(navigationView.currentPage || "") !== String(drawersPageUrl)) {
+                navigationView.safePush(drawersPageUrl, false, true)
+            }
+            reclaimTimer.fullReclaim = true
+            reclaimTimer.interval = 500
+            reclaimTimer.restart()
         }
     }
 

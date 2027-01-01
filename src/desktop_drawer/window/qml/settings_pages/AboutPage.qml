@@ -11,6 +11,12 @@ FluentPage {
     readonly property var hostWin: Window.window
     property bool openSourceExpanded: false
 
+    function openLicenseDialog() {
+        licenseDialogLoader.active = true
+        if (licenseDialogLoader.item)
+            licenseDialogLoader.item.open()
+    }
+
     title: ctrl.strings["settings.tab.about"] || "About"
     horizontalPadding: 36
     spacing: 16
@@ -47,6 +53,8 @@ FluentPage {
                     width: 52
                     height: 52
                     source: ctrl.appIconUrl
+                    sourceSize.width: 104
+                    sourceSize.height: 104
                     fillMode: Image.PreserveAspectFit
                     smooth: true
                     mipmap: true
@@ -264,7 +272,7 @@ FluentPage {
                 implicitHeight: 36
                 icon.name: "ic_fluent_document_20_regular"
                 text: ctrl.strings["settings.about.viewLicense"] || "Open Source License"
-                onClicked: licenseDialog.open()
+                onClicked: page.openLicenseDialog()
             }
         }
 
@@ -323,12 +331,12 @@ FluentPage {
 
                 Button {
                     text: ctrl.strings["settings.about.readLicenseBtn"] || "View License"
-                    onClicked: licenseDialog.open()
+                    onClicked: page.openLicenseDialog()
                 }
             }
 
             Repeater {
-                model: ctrl.thirdPartyProjects
+                model: page.openSourceExpanded ? ctrl.thirdPartyProjects : []
 
                 delegate: SettingCard {
                     width: parent.width - parent.leftPadding
@@ -383,33 +391,39 @@ FluentPage {
         text: "Copyright © 2026 ETO-1248 · DeskDrawer · MIT License"
     }
 
-    // 开源许可证全文弹窗
-    Dialog {
-        id: licenseDialog
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        modal: true
-        title: ctrl.strings["settings.about.viewLicense"] || "MIT License"
+    // 开源许可证全文弹窗（按需懒加载，关闭后自动销毁）
+    Loader {
+        id: licenseDialogLoader
+        active: false
+        sourceComponent: Dialog {
+            id: licenseDialog
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            modal: true
+            title: ctrl.strings["settings.about.viewLicense"] || "MIT License"
 
-        ScrollView {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 480
-            Layout.preferredHeight: 300
-            clip: true
+            onClosed: licenseDialogLoader.active = false
 
-            TextArea {
-                readOnly: true
-                wrapMode: Text.Wrap
-                text: ctrl.licenseText
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 480
+                Layout.preferredHeight: 300
+                clip: true
+
+                TextArea {
+                    readOnly: true
+                    wrapMode: Text.Wrap
+                    text: ctrl.licenseText
+                }
             }
-        }
 
-        footer: DialogButtonBox {
-            Button {
-                highlighted: true
-                text: ctrl.strings["settings.about.closeDialog"] || "Close"
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-                onClicked: licenseDialog.accept()
+            footer: DialogButtonBox {
+                Button {
+                    highlighted: true
+                    text: ctrl.strings["settings.about.closeDialog"] || "Close"
+                    DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+                    onClicked: licenseDialog.accept()
+                }
             }
         }
     }

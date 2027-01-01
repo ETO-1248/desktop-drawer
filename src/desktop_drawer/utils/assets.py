@@ -141,11 +141,20 @@ def apply_app_font(
     return chosen
 
 
+_SYSTEM_FONTS_CACHE: list[str] | None = None
+
+
 def list_system_fonts() -> list[str]:
-    """列出当前系统可用字体族列表（无 Qt 环境下返回空列表）。"""
+    """列出当前系统可用字体族列表（首次查询后缓存，无 Qt 环境下返回空列表）。"""
+    global _SYSTEM_FONTS_CACHE
+    if _SYSTEM_FONTS_CACHE is not None:
+        return list(_SYSTEM_FONTS_CACHE)
     try:
         from PySide6.QtGui import QFontDatabase
 
-        return sorted({str(fam) for fam in QFontDatabase.families() if str(fam).strip()})
+        fonts = sorted({str(fam) for fam in QFontDatabase.families() if str(fam).strip()})
+        if fonts:
+            _SYSTEM_FONTS_CACHE = fonts
+        return list(fonts)
     except Exception:
         return []

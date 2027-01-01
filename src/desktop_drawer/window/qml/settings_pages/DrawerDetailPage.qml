@@ -104,12 +104,19 @@ FluentPage {
         }
     ]
 
-    // 独立模块自提供的总控设置页片段（实现 ConfigurablePlugin 的模块自动挂载到此）
+    // 页面离开栈时立即卸载模块设置子树，避免旧页面控件与离屏纹理滞留内存
+    StackView.onRemoved: {
+        moduleSettingsLoader.active = false
+        moduleSettingsLoader.source = ""
+    }
+
+    // 独立模块自提供的总控设置页片段（异步加载，避免切页时同步编译数百行 QML 造成主线程卡顿）
     Loader {
         id: moduleSettingsLoader
         Layout.fillWidth: true
+        asynchronous: true
         active: page.moduleSettingsUrl !== ""
-        visible: active
+        visible: status === Loader.Ready
         source: page.moduleSettingsUrl
 
         onLoaded: {

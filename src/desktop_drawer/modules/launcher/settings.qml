@@ -80,9 +80,9 @@ Column {
             return
         editIndex = idx
         var item = items[idx]
-        editLabelField.text = item.label
-        editTargetField.text = item.target
-        editDialog.open()
+        editDialogLoader.active = true
+        if (editDialogLoader.item)
+            editDialogLoader.item.openForItem(item.label, item.target)
     }
 
     function currentEditItem() {
@@ -380,6 +380,9 @@ Column {
                                         anchors.fill: parent
                                         visible: modelData.iconUrl !== "" && status === Image.Ready
                                         source: modelData.iconUrl
+                                        asynchronous: true
+                                        sourceSize.width: 64
+                                        sourceSize.height: 64
                                         fillMode: Image.PreserveAspectFit
                                         smooth: true
                                         mipmap: true
@@ -599,149 +602,164 @@ Column {
         }
     }
 
-    // 磁贴编辑弹窗（重命名、修改图片/ICO图标、恢复原图标、路径与删除）
-    Dialog {
-        id: editDialog
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        modal: true
-        title: root.t("launcher.settings.editTileTitle", "Edit Shortcut")
+    // 磁贴编辑弹窗（按需懒加载，关闭后自动销毁释放资源）
+    Loader {
+        id: editDialogLoader
+        active: false
+        sourceComponent: Dialog {
+            id: editDialog
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            modal: true
+            title: root.t("launcher.settings.editTileTitle", "Edit Shortcut")
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 380
-            spacing: 12
+            function openForItem(labelText, targetText) {
+                editLabelField.text = labelText || ""
+                editTargetField.text = targetText || ""
+                open()
+            }
 
-            RowLayout {
+            onClosed: editDialogLoader.active = false
+
+            ColumnLayout {
                 Layout.fillWidth: true
+                Layout.preferredWidth: 380
                 spacing: 12
 
-                Rectangle {
-                    width: 52
-                    height: 52
-                    radius: 12
-                    color: root.previewTileBg
-                    border.width: 1
-                    border.color: root.previewTileBorder
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
 
-                    Image {
-                        anchors.centerIn: parent
-                        width: 36
-                        height: 36
-                        property var item: root.currentEditItem()
-                        visible: item && item.iconUrl !== ""
-                        source: item ? item.iconUrl : ""
-                        fillMode: Image.PreserveAspectFit
-                        smooth: true
+                    Rectangle {
+                        width: 52
+                        height: 52
+                        radius: 12
+                        color: root.previewTileBg
+                        border.width: 1
+                        border.color: root.previewTileBorder
+
+                        Image {
+                            anchors.centerIn: parent
+                            width: 36
+                            height: 36
+                            property var item: root.currentEditItem()
+                            visible: item && item.iconUrl !== ""
+                            source: item ? item.iconUrl : ""
+                            asynchronous: true
+                            sourceSize.width: 72
+                            sourceSize.height: 72
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                        }
+
+                        IconWidget {
+                            anchors.centerIn: parent
+                            property var item: root.currentEditItem()
+                            visible: !item || item.iconUrl === ""
+                            icon: item ? item.fallbackIcon : "ic_fluent_apps_20_regular"
+                            size: 24
+                        }
                     }
 
-                    IconWidget {
-                        anchors.centerIn: parent
-                        property var item: root.currentEditItem()
-                        visible: !item || item.iconUrl === ""
-                        icon: item ? item.fallbackIcon : "ic_fluent_apps_20_regular"
-                        size: 24
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        RowLayout {
+                            spacing: 8
+
+                            Button {
+                                icon.name: "ic_fluent_image_20_regular"
+                                text: root.t("launcher.settings.changeIcon", "Change icon")
+                                onClicked: {
+                                    if (root.bridge && root.editIndex >= 0)
+                                        root.bridge.pickCustomIcon(root.editIndex)
+                                }
+                            }
+
+                            Button {
+                                text: root.t("launcher.settings.resetIcon", "Restore original")
+                                onClicked: {
+                                    if (root.bridge && root.editIndex >= 0)
+                                        root.bridge.resetCustomIcon(root.editIndex)
+                                }
+                            }
+                        }
+
+                        Text {
+                            typography: Typography.Caption
+                            color: Theme.currentTheme.colors.textSecondaryColor
+                            text: root.t("launcher.settings.iconSupportHint", "Supports PNG / JPG / ICO / SVG")
+                        }
                     }
                 }
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 6
-
-                    RowLayout {
-                        spacing: 8
-
-                        Button {
-                            icon.name: "ic_fluent_image_20_regular"
-                            text: root.t("launcher.settings.changeIcon", "Change icon")
-                            onClicked: {
-                                if (root.bridge && root.editIndex >= 0)
-                                    root.bridge.pickCustomIcon(root.editIndex)
-                            }
-                        }
-
-                        Button {
-                            text: root.t("launcher.settings.resetIcon", "Restore original")
-                            onClicked: {
-                                if (root.bridge && root.editIndex >= 0)
-                                    root.bridge.resetCustomIcon(root.editIndex)
-                            }
-                        }
-                    }
+                    spacing: 4
 
                     Text {
-                        typography: Typography.Caption
-                        color: Theme.currentTheme.colors.textSecondaryColor
-                        text: root.t("launcher.settings.iconSupportHint", "Supports PNG / JPG / ICO / SVG")
+                        typography: Typography.BodyStrong
+                        text: root.t("launcher.settings.renameLabel", "Name")
+                    }
+
+                    TextField {
+                        id: editLabelField
+                        Layout.fillWidth: true
+                        placeholderText: root.t("launcher.settings.labelPlaceholder", "Label")
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Text {
+                        typography: Typography.BodyStrong
+                        text: root.t("launcher.settings.targetLabel", "Target path / URL")
+                    }
+
+                    TextField {
+                        id: editTargetField
+                        Layout.fillWidth: true
+                        placeholderText: root.t("launcher.settings.targetPlaceholder", "Path / URL / command")
                     }
                 }
             }
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 4
-
-                Text {
-                    typography: Typography.BodyStrong
-                    text: root.t("launcher.settings.renameLabel", "Name")
-                }
-
-                TextField {
-                    id: editLabelField
-                    Layout.fillWidth: true
-                    placeholderText: root.t("launcher.settings.labelPlaceholder", "Label")
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 4
-
-                Text {
-                    typography: Typography.BodyStrong
-                    text: root.t("launcher.settings.targetLabel", "Target path / URL")
-                }
-
-                TextField {
-                    id: editTargetField
-                    Layout.fillWidth: true
-                    placeholderText: root.t("launcher.settings.targetPlaceholder", "Path / URL / command")
-                }
-            }
-        }
-
-        footer: DialogButtonBox {
-            Button {
-                text: root.t("launcher.settings.deleteTile", "Remove")
-                DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole
-                onClicked: {
-                    if (root.bridge && root.editIndex >= 0)
-                        root.bridge.removeItem(root.editIndex)
-                    root.editIndex = -1
-                    editDialog.close()
-                }
-            }
-
-            Button {
-                text: root.t("launcher.settings.cancel", "Cancel")
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-                onClicked: {
-                    root.editIndex = -1
-                    editDialog.reject()
-                }
-            }
-
-            Button {
-                highlighted: true
-                text: root.t("launcher.settings.applyEdit", "Apply")
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-                onClicked: {
-                    if (root.bridge && root.editIndex >= 0) {
-                        root.bridge.renameItem(root.editIndex, editLabelField.text)
-                        root.bridge.updateTarget(root.editIndex, editTargetField.text)
+            footer: DialogButtonBox {
+                Button {
+                    text: root.t("launcher.settings.deleteTile", "Remove")
+                    DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole
+                    onClicked: {
+                        if (root.bridge && root.editIndex >= 0)
+                            root.bridge.removeItem(root.editIndex)
+                        root.editIndex = -1
+                        editDialog.close()
                     }
-                    root.editIndex = -1
-                    editDialog.accept()
+                }
+
+                Button {
+                    text: root.t("launcher.settings.cancel", "Cancel")
+                    DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+                    onClicked: {
+                        root.editIndex = -1
+                        editDialog.reject()
+                    }
+                }
+
+                Button {
+                    highlighted: true
+                    text: root.t("launcher.settings.applyEdit", "Apply")
+                    DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+                    onClicked: {
+                        if (root.bridge && root.editIndex >= 0) {
+                            root.bridge.renameItem(root.editIndex, editLabelField.text)
+                            root.bridge.updateTarget(root.editIndex, editTargetField.text)
+                        }
+                        root.editIndex = -1
+                        editDialog.accept()
+                    }
                 }
             }
         }
