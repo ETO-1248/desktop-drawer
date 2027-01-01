@@ -1,0 +1,190 @@
+"""DeskDrawer 关于页信息、开源许可证读取、第三方组件声明与 GitHub 更新检查工具。"""
+
+from __future__ import annotations
+
+from importlib import metadata
+import json
+from pathlib import Path
+import platform
+import subprocess
+from typing import Any
+from urllib.request import Request, urlopen
+
+APP_VERSION = "0.1.0"
+GITHUB_REPO_OWNER = "ETO-1248"
+GITHUB_REPO_NAME = "desktop-drawer"
+GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}"
+GITHUB_ISSUES_URL = f"{GITHUB_REPO_URL}/issues"
+GITHUB_RELEASES_URL = f"{GITHUB_REPO_URL}/releases"
+
+_USER_AGENT = "DeskDrawer/0.1 (https://github.com/ETO-1248/desktop-drawer)"
+
+
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
+def read_app_version() -> str:
+    try:
+        return metadata.version("DeskDrawer")
+    except Exception:
+        return APP_VERSION
+
+
+def read_git_commit() -> str:
+    """读取当前仓库短 Commit 与分支名（无 git 环境时返回 'local'）。"""
+    root = _repo_root()
+    if not (root / ".git").exists():
+        return "release"
+    try:
+        rev = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(root),
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2.0,
+        ).strip()
+        branch = subprocess.check_output(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=str(root),
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2.0,
+        ).strip()
+        if rev and branch:
+            return f"{rev} ({branch})"
+        return rev or "local"
+    except Exception:
+        return "local"
+
+
+def read_runtime_summary() -> str:
+    py_ver = platform.python_version()
+    parts = [f"Python {py_ver}"]
+    for pkg in ("PySide6", "RinUI"):
+        try:
+            parts.append(f"{pkg} {metadata.version(pkg)}")
+        except Exception:
+            pass
+    return " · ".join(parts)
+
+
+def read_license_text() -> str:
+    path = _repo_root() / "LICENSE"
+    if path.is_file():
+        try:
+            return path.read_text(encoding="utf-8").strip()
+        except Exception:
+            pass
+    return (
+        "MIT License\n\n"
+        "Copyright (c) 2026 ETO-1248\n\n"
+        "Permission is hereby granted, free of charge, to any person obtaining a copy "
+        "of this software and associated documentation files (the \"Software\"), to deal "
+        "in the Software without restriction."
+    )
+
+
+def third_party_projects() -> list[dict[str, str]]:
+    """返回项目使用的开源组件与协议清单。"""
+    return [
+        {
+            "name": "PySide6 (Qt for Python)",
+            "license": "LGPL-3.0 / GPL-2.0",
+            "url": "https://doc.qt.io/qtforpython-6/",
+            "desc": "Cross-platform Qt 6 GUI, QML & system tray bindings",
+        },
+        {
+            "name": "RinUI",
+            "license": "MIT License",
+            "url": "https://github.com/RinLit-233-shiroko/Rin-UI",
+            "desc": "Windows 11 Fluent Design QML component library",
+        },
+        {
+            "name": "HarmonyOS Sans",
+            "license": "HarmonyOS Sans Font License",
+            "url": "https://developer.huawei.com/consumer/cn/design/resource/",
+            "desc": "Bundled SC / TC / Global UI typography",
+        },
+        {
+            "name": "Open-Meteo & MET Norway",
+            "license": "CC BY 4.0 / Open Data",
+            "url": "https://open-meteo.com/",
+            "desc": "Keyless global weather forecast & geocoding APIs",
+        },
+        {
+            "name": "ClassIsland & CSES",
+            "license": "Open Timetable Ecosystem",
+            "url": "https://github.com/ClassIsland/ClassIsland",
+            "desc": "Compatible timetable profile & YAML schedule formats",
+        },
+    ]
+
+
+def _parse_semver_tuple(raw: str) -> tuple[int, ...]:
+    cleaned = str(raw or "").strip().lstrip("vV").split("-", 1)[0]
+    nums: list[int] = []
+    for part in cleaned.split("."):
+        digits = "".join(ch for ch in part if ch.isdigit())
+        if digits:
+            nums.append(int(digits))
+    return tuple(nums) if nums else (0,)
+
+
+def _http_get_github_json(url: str, timeout: float = 6.0) -> Any:
+    req = Request(
+        url,
+        headers={
+            "User-Agent": _USER_AGENT,
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    with urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def check_github_updates(
+    *,
+    channel: str = "release",
+    current_version: str = APP_VERSION,
+    current_commit: str = "",
+    timeout: float = 6.0,
+) -> dict[str, Any]:
+    """检查 GitHub 最新发行版或 main 分支最新提交。"""
+    ch = "main" if str(channel).strip().lower() == "main" else "release"
+    if ch == "release":
+        try:
+            rel = _http_get_github_json(
+                f"https://api.github.com/repos/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/releases/latest",
+                timeout=timeout,
+            )
+            tag = str(rel.get("tag_name") or "").strip()
+            html_url = str(rel.get("html_url") or GITHUB_RELEASES_URL).strip()
+            if tag:
+                has_update = _parse_semver_tuple(tag) > _parse_semver_tuple(current_version)
+                return {
+                    "ok": True,
+                    "channel": "release",
+                    "has_update": has_update,
+                    "latest_label": tag,
+                    "url": html_url,
+                }
+        except Exception:
+            # 仓库暂无正式 Release 时自动回退到 main 最新提交比对
+            pass
+
+    commit_info = _http_get_github_json(
+        f"https://api.github.com/repos/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/commits/main",
+        timeout=timeout,
+    )
+    sha = str(commit_info.get("sha") or "").strip()[:7]
+    html_url = str(commit_info.get("html_url") or GITHUB_REPO_URL).strip()
+    local_sha = str(current_commit or "").split("(", 1)[0].strip()[:7]
+    has_update = bool(sha and local_sha and local_sha not in ("local", "release") and sha != local_sha)
+    return {
+        "ok": True,
+        "channel": ch,
+        "has_update": has_update,
+        "latest_label": sha or current_version,
+        "url": html_url,
+    }

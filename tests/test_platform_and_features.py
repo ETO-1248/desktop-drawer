@@ -396,6 +396,45 @@ class FourLocaleParityTest(unittest.TestCase):
         self.assertIn("ctrl.safeMode", general_qml)
         self.assertIn("ctrl.setSafeMode(checked)", general_qml)
 
+    def test_about_page_github_icon_and_update_checker(self) -> None:
+        from unittest.mock import patch
+        from desktop_drawer.utils.about_info import (
+            check_github_updates,
+            read_license_text,
+            third_party_projects,
+        )
+        from desktop_drawer.utils.assets import github_icon_url
+
+        gh_url = github_icon_url()
+        self.assertTrue(gh_url.endswith("github_icon.svg"))
+        self.assertIn("MIT License", read_license_text())
+        projects = third_party_projects()
+        self.assertGreaterEqual(len(projects), 4)
+        self.assertTrue(any(p["name"] == "RinUI" for p in projects))
+
+        with patch(
+            "desktop_drawer.utils.about_info._http_get_github_json",
+            return_value={"tag_name": "v0.2.0", "html_url": "https://github.com/ETO-1248/desktop-drawer/releases/tag/v0.2.0"},
+        ):
+            rel_res = check_github_updates(channel="release", current_version="0.1.0")
+            self.assertTrue(rel_res["ok"])
+            self.assertTrue(rel_res["has_update"])
+            self.assertEqual(rel_res["latest_label"], "v0.2.0")
+
+        with patch(
+            "desktop_drawer.utils.about_info._http_get_github_json",
+            return_value={"sha": "abcdef1234567", "html_url": "https://github.com/ETO-1248/desktop-drawer/commit/abcdef1"},
+        ):
+            main_res = check_github_updates(channel="main", current_commit="1234567 (main)")
+            self.assertTrue(main_res["ok"])
+            self.assertTrue(main_res["has_update"])
+            self.assertEqual(main_res["latest_label"], "abcdef1")
+
+        about_qml = (_SRC_ROOT / "window" / "qml" / "settings_pages" / "AboutPage.qml").read_text(encoding="utf-8")
+        self.assertIn("ctrl.githubIconUrl", about_qml)
+        self.assertIn("ctrl.checkUpdatesNow()", about_qml)
+        self.assertIn("ScrollComboBox", about_qml)
+
 
 if __name__ == "__main__":
     unittest.main()

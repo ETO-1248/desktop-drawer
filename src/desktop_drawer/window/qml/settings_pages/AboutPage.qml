@@ -1,0 +1,385 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Window
+import RinUI
+import DeskDrawerUI
+
+// 关于页面：左置应用图标 + 右侧简介、版本/Commit/运行环境与 GitHub 检查更新、开源许可证、第三方开源项目及更新通道设置
+FluentPage {
+    id: page
+
+    readonly property var hostWin: Window.window
+
+    title: ctrl.strings["settings.tab.about"] || "About"
+    horizontalPadding: 36
+    spacing: 16
+
+    Connections {
+        target: ctrl
+        ignoreUnknownSignals: true
+        function onUpdateCheckFinished(ok, message) {
+            if (page.hostWin && page.hostWin.showToast)
+                page.hostWin.showToast(ok ? "success" : "warning", message, "", 2400)
+        }
+    }
+
+    // 1. 应用横幅卡片：图标靠最左端，应用名、版本标签与简介排在图标右端
+    Frame {
+        Layout.fillWidth: true
+        padding: 18
+
+        RowLayout {
+            width: parent.width
+            spacing: 18
+
+            Rectangle {
+                Layout.preferredWidth: 68
+                Layout.preferredHeight: 68
+                Layout.alignment: Qt.AlignVCenter
+                radius: 16
+                color: Theme.currentTheme.colors.subtleSecondaryColor
+                border.width: 1
+                border.color: Theme.currentTheme.colors.cardBorderColor
+
+                Image {
+                    anchors.centerIn: parent
+                    width: 52
+                    height: 52
+                    source: ctrl.appIconUrl
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                    mipmap: true
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Text {
+                        typography: Typography.Subtitle
+                        text: "DeskDrawer"
+                    }
+
+                    Rectangle {
+                        Layout.alignment: Qt.AlignVCenter
+                        implicitHeight: 22
+                        implicitWidth: verPillText.implicitWidth + 14
+                        radius: 6
+                        color: Qt.alpha(Theme.currentTheme.colors.primaryColor, 0.16)
+
+                        Text {
+                            id: verPillText
+                            anchors.centerIn: parent
+                            typography: Typography.Caption
+                            color: Theme.currentTheme.colors.textAccentColor
+                            text: "v" + ctrl.appVersion
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.alignment: Qt.AlignVCenter
+                        implicitHeight: 22
+                        implicitWidth: mitPillText.implicitWidth + 14
+                        radius: 6
+                        color: Theme.currentTheme.colors.subtleSecondaryColor
+
+                        Text {
+                            id: mitPillText
+                            anchors.centerIn: parent
+                            typography: Typography.Caption
+                            color: Theme.currentTheme.colors.textSecondaryColor
+                            text: "MIT License"
+                        }
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    typography: Typography.Body
+                    color: Theme.currentTheme.colors.textSecondaryColor
+                    wrapMode: Text.Wrap
+                    text: ctrl.strings["settings.about.desc"] || "A non-intrusive, modular desktop drawer suite built for teaching displays and PCs."
+                }
+            }
+        }
+    }
+
+    // 2. 版本信息与检查更新卡片
+    Frame {
+        Layout.fillWidth: true
+        padding: 16
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 12
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Text {
+                        typography: Typography.BodyStrong
+                        text: (ctrl.strings["settings.about.versionLabel"] || "Version") + ": v" + ctrl.appVersion
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        typography: Typography.Caption
+                        color: ctrl.updateAvailable
+                            ? Theme.currentTheme.colors.textAccentColor
+                            : Theme.currentTheme.colors.textSecondaryColor
+                        text: ctrl.updateStatusText !== ""
+                            ? ctrl.updateStatusText
+                            : (ctrl.strings["settings.about.statusIdle"] || "Click Check for Updates to query GitHub")
+                    }
+                }
+
+                Button {
+                    visible: ctrl.updateAvailable
+                    icon.name: "ic_fluent_open_20_regular"
+                    text: ctrl.strings["settings.about.downloadUpdate"] || "Open Release"
+                    onClicked: ctrl.openExternalUrl(ctrl.updateReleaseUrl)
+                }
+
+                Button {
+                    highlighted: true
+                    enabled: !ctrl.checkingUpdates
+                    icon.name: "ic_fluent_arrow_sync_20_regular"
+                    text: ctrl.checkingUpdates
+                        ? (ctrl.strings["settings.about.checking"] || "Checking…")
+                        : (ctrl.strings["settings.about.checkUpdates"] || "Check for Updates")
+                    onClicked: ctrl.checkUpdatesNow()
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                height: 1
+                color: Theme.currentTheme.colors.dividerBorderColor
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 24
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    Text {
+                        typography: Typography.Caption
+                        color: Theme.currentTheme.colors.textSecondaryColor
+                        text: ctrl.strings["settings.about.buildCommit"] || "Build Commit"
+                    }
+
+                    Text {
+                        typography: Typography.Body
+                        text: ctrl.buildCommit
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    Text {
+                        typography: Typography.Caption
+                        color: Theme.currentTheme.colors.textSecondaryColor
+                        text: ctrl.strings["settings.about.runtime"] || "Runtime"
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        typography: Typography.Body
+                        text: ctrl.runtimeSummary
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. 项目主页（GitHub 图标）、反馈、开源许可证与鸣谢按钮行
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+
+        Button {
+            Layout.fillWidth: true
+            onClicked: ctrl.openExternalUrl(ctrl.githubRepoUrl)
+            contentItem: RowLayout {
+                spacing: 8
+
+                Item { Layout.fillWidth: true }
+
+                Image {
+                    Layout.preferredWidth: 18
+                    Layout.preferredHeight: 18
+                    source: ctrl.githubIconUrl
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                    mipmap: true
+                }
+
+                Text {
+                    typography: Typography.Body
+                    color: Theme.currentTheme.colors.textColor
+                    text: ctrl.strings["settings.about.githubHome"] || "GitHub Homepage"
+                }
+
+                Item { Layout.fillWidth: true }
+            }
+        }
+
+        Button {
+            Layout.fillWidth: true
+            icon.name: "ic_fluent_bug_20_regular"
+            text: ctrl.strings["settings.about.issues"] || "Feedback & Issues"
+            onClicked: ctrl.openExternalUrl(ctrl.githubIssuesUrl)
+        }
+
+        Button {
+            Layout.fillWidth: true
+            icon.name: "ic_fluent_document_20_regular"
+            text: ctrl.strings["settings.about.viewLicense"] || "Open Source License"
+            onClicked: licenseDialog.open()
+        }
+    }
+
+    // 4. 开源许可证与使用的开源项目
+    Column {
+        Layout.fillWidth: true
+        spacing: 4
+
+        Text {
+            typography: Typography.BodyStrong
+            text: ctrl.strings["settings.about.openSourceSection"] || "Open Source & Acknowledgements"
+            bottomPadding: 4
+        }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_document_20_regular"
+            title: ctrl.strings["settings.about.licenseTitle"] || "MIT License"
+            description: "Copyright (c) 2026 ETO-1248 · " + (ctrl.strings["settings.about.licenseDesc"] || "Free & open-source software")
+
+            Button {
+                text: ctrl.strings["settings.about.readLicenseBtn"] || "View License"
+                onClicked: licenseDialog.open()
+            }
+        }
+
+        Repeater {
+            model: ctrl.thirdPartyProjects
+
+            delegate: SettingCard {
+                width: parent.width
+                icon.name: "ic_fluent_code_20_regular"
+                title: modelData.name + "  (" + modelData.license + ")"
+                description: modelData.desc
+
+                Button {
+                    icon.name: "ic_fluent_open_20_regular"
+                    text: ctrl.strings["settings.about.visitProject"] || "Website"
+                    onClicked: ctrl.openExternalUrl(modelData.url)
+                }
+            }
+        }
+    }
+
+    // 5. 更新设置
+    Column {
+        Layout.fillWidth: true
+        spacing: 4
+
+        Text {
+            typography: Typography.BodyStrong
+            text: ctrl.strings["settings.about.updateSection"] || "Updates"
+            bottomPadding: 4
+        }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_globe_20_regular"
+            title: ctrl.strings["settings.about.updateChannel"] || "Update channel"
+            description: ctrl.strings["settings.about.updateChannelDesc"] || ""
+
+            ScrollComboBox {
+                Layout.preferredWidth: 210
+                model: [
+                    ctrl.strings["settings.about.channel.release"] || "Release",
+                    ctrl.strings["settings.about.channel.main"] || "Main (Dev)"
+                ]
+                currentIndex: ctrl.updateChannel === "main" ? 1 : 0
+                onActivated: (idx) => ctrl.setUpdateChannel(idx === 1 ? "main" : "release")
+            }
+        }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_rocket_20_regular"
+            title: ctrl.strings["settings.about.autoCheck"] || "Check for updates on startup"
+            description: ctrl.strings["settings.about.autoCheckDesc"] || ""
+
+            Switch {
+                checked: ctrl.autoCheckUpdates
+                checkedText: ""
+                uncheckedText: ""
+                onToggled: ctrl.setAutoCheckUpdates(checked)
+            }
+        }
+    }
+
+    // 6. 底部版权说明
+    Text {
+        Layout.fillWidth: true
+        Layout.topMargin: 4
+        Layout.bottomMargin: 8
+        horizontalAlignment: Text.AlignHCenter
+        typography: Typography.Caption
+        color: Theme.currentTheme.colors.textSecondaryColor
+        text: "Copyright © 2026 ETO-1248 · DeskDrawer · MIT License"
+    }
+
+    // 开源许可证全文弹窗
+    Dialog {
+        id: licenseDialog
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: ctrl.strings["settings.about.viewLicense"] || "MIT License"
+
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 480
+            Layout.preferredHeight: 300
+            clip: true
+
+            TextArea {
+                readOnly: true
+                wrapMode: Text.Wrap
+                text: ctrl.licenseText
+            }
+        }
+
+        footer: DialogButtonBox {
+            Button {
+                highlighted: true
+                text: ctrl.strings["settings.about.closeDialog"] || "Close"
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+                onClicked: licenseDialog.accept()
+            }
+        }
+    }
+}

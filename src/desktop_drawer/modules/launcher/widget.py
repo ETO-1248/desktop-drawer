@@ -568,6 +568,14 @@ class LauncherBridge(QObject):
             except Exception:
                 pass
 
+        target_raw = str(item.get("target") or "").strip().lower()
+        if "github.com/" in target_raw or target_raw.rstrip("/") == "https://github.com":
+            from desktop_drawer.utils.assets import github_icon_url
+
+            gh_url = github_icon_url()
+            if gh_url:
+                return gh_url
+
         src_path = resolve_icon_source_path(item)
         if not src_path:
             return ""

@@ -14,7 +14,7 @@ import threading
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, QRect, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QGuiApplication, QRegion
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QRegion
 from RinUI import RinUIWindow
 
 from desktop_drawer.contracts.plugin import DrawerView
@@ -27,9 +27,20 @@ from desktop_drawer.contracts.storage import (
 from desktop_drawer.host.container import PluginContainer
 from desktop_drawer.host.context import EventBus, HostContextImpl
 from desktop_drawer.host.manager import HostManager
+from desktop_drawer.utils.about_info import (
+    GITHUB_ISSUES_URL,
+    GITHUB_REPO_URL,
+    check_github_updates,
+    read_app_version,
+    read_git_commit,
+    read_license_text,
+    read_runtime_summary,
+    third_party_projects,
+)
 from desktop_drawer.utils.assets import (
     app_icon_url,
     apply_app_font,
+    github_icon_url,
     list_system_fonts,
     load_app_icon,
     preferred_harmony_family,
@@ -123,11 +134,14 @@ class DrawerUiController(QObject):
     ntpSyncStateChanged = Signal()
     ntpSyncFinished = Signal(bool, str)
     systemSettingsChanged = Signal()
+    updateStateChanged = Signal()
+    updateCheckFinished = Signal(bool, str)
     dirtyChanged = Signal()
     settingsRequested = Signal(str)
 
-    # 后台 NTP 线程回到 Qt 主线程的内部信号
+    # 后台 NTP / 更新线程回到 Qt 主线程的内部信号
     _ntpResultReady = Signal(object)
+    _updateResultReady = Signal(object, bool)
 
     def __init__(
         self,
@@ -167,6 +181,20 @@ class DrawerUiController(QObject):
         self._disable_logs = False
         self._safe_mode = False
 
+        # 关于与更新检查
+        self._app_version = read_app_version()
+        self._build_commit = read_git_commit()
+        self._runtime_summary = read_runtime_summary()
+        self._license_text = read_license_text()
+        self._third_party_projects = third_party_projects()
+        self._update_channel = "release"
+        self._auto_check_updates = False
+        self._checking_updates = False
+        self._update_available = False
+        self._latest_version_label = ""
+        self._update_release_url = GITHUB_REPO_URL
+        self._update_status_text = ""
+
         self._layout_tombstones: dict[str, TombstoneEntry] = {}
         self._loaded_size_overrides: dict[str, int] = {}
         self._host_settings: dict[str, Any] = {}
@@ -188,6 +216,7 @@ class DrawerUiController(QObject):
             )
 
         self._ntpResultReady.connect(self._handle_ntp_result)
+        self._updateResultReady.connect(self._handle_update_result)
         self._ntp_timer = QTimer(self)
         self._ntp_timer.setSingleShot(False)
         self._ntp_timer.timeout.connect(self._on_ntp_timer)
@@ -200,6 +229,8 @@ class DrawerUiController(QObject):
         self._update_ntp_timer()
         if self._time_source == "ntp":
             QTimer.singleShot(800, self.syncNtpNow)
+        if self._auto_check_updates:
+            QTimer.singleShot(3000, lambda: self._start_update_check(manual=False))
 
         self._saved_snapshot = self._snapshot()
 
@@ -361,6 +392,24 @@ class DrawerUiController(QObject):
 
     safeMode = Property(bool, _get_safe_mode, notify=systemSettingsChanged)
 
+    # ---------- 关于与更新属性 ----------
+    githubIconUrl = Property(str, lambda self: github_icon_url(), constant=True)
+    githubRepoUrl = Property(str, lambda self: GITHUB_REPO_URL, constant=True)
+    githubIssuesUrl = Property(str, lambda self: GITHUB_ISSUES_URL, constant=True)
+    appVersion = Property(str, lambda self: self._app_version, constant=True)
+    buildCommit = Property(str, lambda self: self._build_commit, constant=True)
+    runtimeSummary = Property(str, lambda self: self._runtime_summary, constant=True)
+    licenseText = Property(str, lambda self: self._license_text, constant=True)
+    thirdPartyProjects = Property("QVariantList", lambda self: list(self._third_party_projects), constant=True)
+
+    updateChannel = Property(str, lambda self: self._update_channel, notify=updateStateChanged)
+    autoCheckUpdates = Property(bool, lambda self: self._auto_check_updates, notify=updateStateChanged)
+    checkingUpdates = Property(bool, lambda self: self._checking_updates, notify=updateStateChanged)
+    updateAvailable = Property(bool, lambda self: self._update_available, notify=updateStateChanged)
+    latestVersionLabel = Property(str, lambda self: self._latest_version_label, notify=updateStateChanged)
+    updateReleaseUrl = Property(str, lambda self: self._update_release_url, notify=updateStateChanged)
+    updateStatusText = Property(str, lambda self: self._update_status_text, notify=updateStateChanged)
+
     def _get_dirty(self) -> bool:
         return self._dirty
 
@@ -496,6 +545,8 @@ class DrawerUiController(QObject):
                 "auto_start": self._auto_start,
                 "disable_logs": self._disable_logs,
                 "safe_mode": self._safe_mode,
+                "update_channel": self._update_channel,
+                "auto_check_updates": self._auto_check_updates,
             },
             "layout": {
                 "slot_order": [card["id"] for card in self._cards],
@@ -559,6 +610,9 @@ class DrawerUiController(QObject):
             self._auto_start = is_autostart_enabled()
         self._disable_logs = bool(settings.get("disable_logs", False))
         self._safe_mode = bool(settings.get("safe_mode", False))
+        ch = str(settings.get("update_channel", "release")).strip().lower()
+        self._update_channel = "main" if ch == "main" else "release"
+        self._auto_check_updates = bool(settings.get("auto_check_updates", False))
         apply_safe_mode(
             self._safe_mode,
             cache_root=self._host.roots.cache_root if self._host is not None else None,
@@ -949,6 +1003,79 @@ class DrawerUiController(QObject):
             return 0
         return delete_logs(self._host.roots.logs_root, keep_disabled=self._disable_logs)
 
+    # ---------- 关于与更新槽 ----------
+    @Slot(str)
+    def setUpdateChannel(self, channel: str) -> None:
+        ch = "main" if str(channel).strip().lower() == "main" else "release"
+        if ch == self._update_channel:
+            return
+        self._update_channel = ch
+        self.updateStateChanged.emit()
+        self._refresh_dirty()
+
+    @Slot(bool)
+    def setAutoCheckUpdates(self, enabled: bool) -> None:
+        val = bool(enabled)
+        if val == self._auto_check_updates:
+            return
+        self._auto_check_updates = val
+        self.updateStateChanged.emit()
+        self._refresh_dirty()
+
+    def _start_update_check(self, *, manual: bool) -> None:
+        if self._checking_updates:
+            return
+        self._checking_updates = True
+        self.updateStateChanged.emit()
+        ch = self._update_channel
+        cur_ver = self._app_version
+        cur_commit = self._build_commit
+
+        def _worker() -> None:
+            try:
+                res = check_github_updates(
+                    channel=ch,
+                    current_version=cur_ver,
+                    current_commit=cur_commit,
+                    timeout=6.0,
+                )
+                self._updateResultReady.emit(res, manual)
+            except Exception as exc:
+                self._updateResultReady.emit({"ok": False, "error": str(exc)}, manual)
+
+        threading.Thread(target=_worker, name="deskdrawer-update-check", daemon=True).start()
+
+    def _handle_update_result(self, payload: object, manual: bool) -> None:
+        self._checking_updates = False
+        if isinstance(payload, dict) and payload.get("ok"):
+            self._update_available = bool(payload.get("has_update", False))
+            self._latest_version_label = str(payload.get("latest_label") or "")
+            self._update_release_url = str(payload.get("url") or GITHUB_REPO_URL)
+            if self._update_available:
+                self._update_status_text = f"{self._i18n.tr('settings.about.newVersion')}: {self._latest_version_label}"
+                self.updateStateChanged.emit()
+                self.updateCheckFinished.emit(True, self._update_status_text)
+            else:
+                self._update_status_text = self._i18n.tr("settings.about.upToDate")
+                self.updateStateChanged.emit()
+                if manual:
+                    self.updateCheckFinished.emit(True, self._update_status_text)
+        else:
+            self._update_status_text = self._i18n.tr("settings.about.checkFailed")
+            self.updateStateChanged.emit()
+            if manual:
+                self.updateCheckFinished.emit(False, self._update_status_text)
+
+    @Slot()
+    def checkUpdatesNow(self) -> None:
+        self._start_update_check(manual=True)
+
+    @Slot(str)
+    def openExternalUrl(self, url: str) -> None:
+        clean = str(url or "").strip()
+        if clean.startswith(("https://", "http://")):
+            QDesktopServices.openUrl(QUrl(clean))
+
     # ---------- 模块视图查询 ----------
     @Slot(str, result=str)
     def cardContentUrl(self, card_id: str) -> str:
@@ -1005,6 +1132,8 @@ class DrawerUiController(QObject):
             settings["auto_start"] = self._auto_start
             settings["disable_logs"] = self._disable_logs
             settings["safe_mode"] = self._safe_mode
+            settings["update_channel"] = self._update_channel
+            settings["auto_check_updates"] = self._auto_check_updates
             settings_result = self._host.save_settings(settings)
             if not settings_result.ok:
                 logger.error("settings.json 保存失败: %s", settings_result.message)

@@ -40,6 +40,14 @@ def app_icon_url() -> str:
     return path.resolve().as_uri()
 
 
+def github_icon_url() -> str:
+    """返回内置 GitHub 图标的 file:// URL。"""
+    path = ICONS_DIR / "github_icon.svg"
+    if not path.is_file():
+        return ""
+    return path.resolve().as_uri()
+
+
 def bundled_font_files() -> list[Path]:
     """返回所有存在的内置 HarmonyOS Sans 字体文件。"""
     return [FONTS_DIR / name for name in _FONT_FILES if (FONTS_DIR / name).is_file()]

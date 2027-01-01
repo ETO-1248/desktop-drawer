@@ -35,6 +35,7 @@ FluentWindow {
     readonly property url drawerDetailPageUrl: Qt.resolvedUrl("settings_pages/DrawerDetailPage.qml")
     readonly property url timeSyncPageUrl: Qt.resolvedUrl("settings_pages/TimeSyncPage.qml")
     readonly property url generalPageUrl: Qt.resolvedUrl("settings_pages/GeneralPage.qml")
+    readonly property url aboutPageUrl: Qt.resolvedUrl("settings_pages/AboutPage.qml")
     property alias drawerModel: drawerModel
 
     // 仅追踪抽屉 ID 顺序，避免调整滑块/开关触发 cardsChanged 时重建左侧导航并意外折叠子菜单
@@ -75,6 +76,12 @@ FluentWindow {
                 title: ctrl.strings["settings.tab.general"] || "General",
                 page: generalPageUrl,
                 icon: "ic_fluent_settings_20_regular",
+                position: Position.Bottom
+            },
+            {
+                title: ctrl.strings["settings.tab.about"] || "About",
+                page: aboutPageUrl,
+                icon: "ic_fluent_info_20_regular",
                 position: Position.Bottom
             }
         ]
