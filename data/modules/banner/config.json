@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "overflow_mode": "wrap",
-  "font_size": 20,
+  "font_size": 15,
   "rotate_interval_sec": 7,
   "color_preset": "theme",
   "font_family": "",
@@ -10,21 +10,21 @@
       "id": "slide-1",
       "text": "专注当下，保持 **清晰简洁** 的桌面节奏，让重要信息一目了然。",
       "overflow_mode": "wrap",
-      "font_size": 20,
+      "font_size": 15,
       "color_preset": "theme"
     },
     {
       "id": "slide-2",
       "text": "支持 **Markdown** 排版：*斜体强调* 与 `独立子包` 都能清晰呈现。",
       "overflow_mode": "wrap",
-      "font_size": 20,
+      "font_size": 15,
       "color_preset": "theme"
     },
     {
       "id": "slide-3",
       "text": "每条标语可独立设置 **换行/滚动**、**字号** 与 **文字颜色**。",
       "overflow_mode": "wrap",
-      "font_size": 20,
+      "font_size": 15,
       "color_preset": "theme"
     }
   ]

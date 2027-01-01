@@ -18,7 +18,7 @@ Item {
     readonly property bool darkMode: colors ? colors.dark : false
 
     readonly property string overflowMode: bridge ? bridge.activeOverflowMode : "wrap"
-    readonly property int fontSize: bridge ? bridge.activeFontSize : 20
+    readonly property int fontSize: bridge ? bridge.activeFontSize : 15
     readonly property int rotateSec: bridge ? bridge.rotateIntervalSec : 7
     readonly property string customFont: bridge ? bridge.fontFamily : ""
     readonly property string activeMarkdown: bridge ? bridge.activeMarkdown : ""

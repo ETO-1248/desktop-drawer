@@ -129,6 +129,58 @@ FluentPage {
                 onActivated: (index) => ctrl.setDockAnchor(index === 0 ? "top" : "bottom")
             }
         }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_layer_20_regular"
+            title: ctrl.strings["settings.general.zOrder"] || "Window layer"
+            description: ctrl.strings["settings.general.zOrderDesc"] || ""
+
+            ScrollComboBox {
+                Layout.preferredWidth: 220
+                property var zOrderKeys: ["background", "normal", "top"]
+                model: [
+                    ctrl.strings["settings.general.zOrder.background"] || "Desktop background",
+                    ctrl.strings["settings.general.zOrder.normal"] || "Normal window",
+                    ctrl.strings["settings.general.zOrder.top"] || "Always on top"
+                ]
+                currentIndex: Math.max(0, zOrderKeys.indexOf(ctrl.zOrderMode))
+                onActivated: (index) => {
+                    if (index >= 0 && index < zOrderKeys.length)
+                        ctrl.setZOrderMode(zOrderKeys[index])
+                }
+            }
+        }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_desktop_20_regular"
+            title: ctrl.strings["settings.general.screen"] || "Display monitor"
+            description: ctrl.strings["settings.general.screenDesc"] || ""
+
+            ScrollComboBox {
+                Layout.preferredWidth: 240
+                property var screenEntries: ctrl.availableScreens || []
+                model: {
+                    const labels = []
+                    for (let i = 0; i < screenEntries.length; ++i)
+                        labels.push(screenEntries[i].label || screenEntries[i].name || "")
+                    return labels
+                }
+                currentIndex: {
+                    const target = ctrl.targetScreen || ""
+                    for (let i = 0; i < screenEntries.length; ++i) {
+                        if ((screenEntries[i].key || "") === target)
+                            return i
+                    }
+                    return 0
+                }
+                onActivated: (index) => {
+                    if (index >= 0 && index < screenEntries.length)
+                        ctrl.setTargetScreen(screenEntries[index].key || "")
+                }
+            }
+        }
     }
 
     // 分组 2：系统与启动

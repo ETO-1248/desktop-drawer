@@ -17,7 +17,7 @@ VALID_COLOR_PRESETS: tuple[str, ...] = ("theme", "accent", "amber", "green", "ro
 
 MIN_FONT_SIZE = 14
 MAX_FONT_SIZE = 32
-DEFAULT_FONT_SIZE = 20
+DEFAULT_FONT_SIZE = 15
 DEFAULT_ROTATE_SEC = 7
 
 

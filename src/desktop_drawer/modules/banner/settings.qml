@@ -145,7 +145,7 @@ Column {
             padding: 12
 
             property string localOverflow: modelData.overflowMode || "wrap"
-            property int localFontSize: modelData.fontSize || 20
+            property int localFontSize: modelData.fontSize || 15
             property string localColor: modelData.colorPreset || "theme"
 
             ColumnLayout {

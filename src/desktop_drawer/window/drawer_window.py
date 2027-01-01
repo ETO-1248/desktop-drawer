@@ -28,6 +28,13 @@ from desktop_drawer.contracts.storage import (
 from desktop_drawer.host.container import PluginContainer
 from desktop_drawer.host.context import EventBus, HostContextImpl
 from desktop_drawer.host.manager import HostManager
+from desktop_drawer.host.z_order import apply_qt_window_z_order, normalize_z_order_mode
+from desktop_drawer.window.dpi_utils import (
+    compute_drawer_geometry,
+    describe_qscreen,
+    list_screens,
+    resolve_qscreen,
+)
 from desktop_drawer.utils.about_info import (
     BILIBILI_URL,
     GITHUB_ISSUES_URL,
@@ -136,6 +143,8 @@ class DrawerUiController(QObject):
     ntpSyncStateChanged = Signal()
     ntpSyncFinished = Signal(bool, str)
     systemSettingsChanged = Signal()
+    zOrderChanged = Signal()
+    screenSettingsChanged = Signal()
     updateStateChanged = Signal()
     updateCheckFinished = Signal(bool, str)
     dirtyChanged = Signal()
@@ -164,6 +173,8 @@ class DrawerUiController(QObject):
         self._settings_views: dict[str, DrawerView] = {}
         self._theme = "auto"
         self._dock_anchor = "bottom"
+        self._z_order_mode = "background"
+        self._target_screen = ""
         self._banner_overflow_mode = "wrap"
         self._app_font = ""
         self._effective_font = ""
@@ -330,6 +341,29 @@ class DrawerUiController(QObject):
         return self._banner_overflow_mode
 
     bannerOverflowMode = Property(str, _get_banner_overflow_mode, notify=bannerOverflowModeChanged)
+
+    def _get_z_order_mode(self) -> str:
+        return self._z_order_mode
+
+    zOrderMode = Property(str, _get_z_order_mode, notify=zOrderChanged)
+
+    def _get_target_screen(self) -> str:
+        return self._target_screen
+
+    targetScreen = Property(str, _get_target_screen, notify=screenSettingsChanged)
+
+    def _get_available_screens(self) -> list[dict[str, Any]]:
+        primary_label = self._i18n.tr("settings.general.screenPrimary")
+        if primary_label == "settings.general.screenPrimary":
+            primary_label = "Primary Display"
+        options: list[dict[str, Any]] = [
+            {"key": "", "name": "", "isPrimary": True, "label": primary_label}
+        ]
+        for scr in list_screens():
+            options.append(scr.to_qml_dict(primary_tag=primary_label))
+        return options
+
+    availableScreens = Property("QVariantList", _get_available_screens, notify=screenSettingsChanged)
 
     # ---------- 时间来源与 NTP 属性 ----------
     def _get_time_source(self) -> str:
@@ -659,6 +693,8 @@ class DrawerUiController(QObject):
                 "auto_start": self._auto_start,
                 "disable_logs": self._disable_logs,
                 "safe_mode": self._safe_mode,
+                "z_order_mode": self._z_order_mode,
+                "target_screen": self._target_screen,
                 "update_channel": self._update_channel,
                 "auto_check_updates": self._auto_check_updates,
             },
@@ -693,6 +729,8 @@ class DrawerUiController(QObject):
         self.timeSettingsChanged.emit()
         self.ntpSyncStateChanged.emit()
         self.systemSettingsChanged.emit()
+        self.zOrderChanged.emit()
+        self.screenSettingsChanged.emit()
         self._event_bus.emit("language_changed", {"locale": self._i18n.locale})
         self._event_bus.emit("time_source_changed", {"source": self._time_source})
         self._refresh_dirty()
@@ -724,6 +762,9 @@ class DrawerUiController(QObject):
             self._auto_start = is_autostart_enabled()
         self._disable_logs = bool(settings.get("disable_logs", False))
         self._safe_mode = bool(settings.get("safe_mode", False))
+        self._z_order_mode = normalize_z_order_mode(settings.get("z_order_mode", "background")).value
+        raw_screen = settings.get("target_screen", "")
+        self._target_screen = raw_screen.strip() if isinstance(raw_screen, str) else ""
         ch = str(settings.get("update_channel", "release")).strip().lower()
         self._update_channel = "main" if ch == "main" else "release"
         self._auto_check_updates = bool(settings.get("auto_check_updates", False))
@@ -976,6 +1017,31 @@ class DrawerUiController(QObject):
         self._dock_anchor = value
         self.dockChanged.emit()
         self._refresh_dirty()
+
+    @Slot(str)
+    def setZOrderMode(self, mode: str) -> None:
+        """切换窗口层级策略（background / normal / top），立即作用于当前会话。"""
+        value = normalize_z_order_mode(mode).value
+        if value == self._z_order_mode:
+            return
+        self._z_order_mode = value
+        self.zOrderChanged.emit()
+        self._refresh_dirty()
+
+    @Slot(str)
+    def setTargetScreen(self, screen_key: str) -> None:
+        """切换抽屉所在显示器（空串表示主显示器），立即重算贴边。"""
+        value = str(screen_key or "").strip()
+        if value == self._target_screen:
+            return
+        self._target_screen = value
+        self.screenSettingsChanged.emit()
+        self._refresh_dirty()
+
+    @Slot()
+    def refreshAvailableScreens(self) -> None:
+        """显示器热拔插或 DPI 变化时刷新总控屏幕选项列表。"""
+        self.screenSettingsChanged.emit()
 
     @Slot(str)
     def setLanguage(self, language: str) -> None:
@@ -1247,6 +1313,8 @@ class DrawerUiController(QObject):
             settings["auto_start"] = self._auto_start
             settings["disable_logs"] = self._disable_logs
             settings["safe_mode"] = self._safe_mode
+            settings["z_order_mode"] = self._z_order_mode
+            settings["target_screen"] = self._target_screen
             settings["update_channel"] = self._update_channel
             settings["auto_check_updates"] = self._auto_check_updates
             settings_result = self._host.save_settings(settings)
@@ -1310,7 +1378,7 @@ class DrawerUiController(QObject):
 
 
 class DrawerWindow(QObject):
-    """创建并持有右侧抽屉主窗口（RinUI/QML）。"""
+    """创建并持有右侧抽屉主窗口（RinUI/QML），负责多屏/DPI 贴边重算与 Z-order 层级驻留。"""
 
     WINDOW_WIDTH = 350
     WINDOW_MARGIN = 12
@@ -1326,8 +1394,15 @@ class DrawerWindow(QObject):
         self._resizing = False
         self._pending_shape: tuple[int, list[Any]] | None = None
         self._last_shape: tuple[int, list[Any]] | None = None
-        screen = QGuiApplication.primaryScreen()
+        self._watched_screen = None
+        self._last_z_order_report = None
+        screen = resolve_qscreen(controller.targetScreen)
         self._screen_area = screen.availableGeometry() if screen is not None else QRect()
+
+        self._relayout_timer = QTimer(self)
+        self._relayout_timer.setSingleShot(True)
+        self._relayout_timer.setInterval(80)
+        self._relayout_timer.timeout.connect(self._on_screen_metrics_settled)
 
         self._rinui = RinUIWindow(None)
         self._rinui.engine.addImportPath(str(_QML_DIR))
@@ -1340,37 +1415,123 @@ class DrawerWindow(QObject):
         if not icon.isNull() and self._root is not None:
             self._root.setIcon(icon)
         controller.dockChanged.connect(self._reapply_shape)
+        controller.zOrderChanged.connect(self._apply_z_order)
+        controller.screenSettingsChanged.connect(self._on_target_screen_changed)
 
+        self._connect_app_screen_signals()
         self._place_on_screen()
         if self._pending_shape is not None:
             content_height, rects = self._pending_shape
             self._pending_shape = None
             self.updateShape(content_height, rects)
+        QTimer.singleShot(80, self._apply_z_order)
 
     @property
     def root(self):
         return self._root
 
+    def _connect_app_screen_signals(self) -> None:
+        app = QGuiApplication.instance()
+        if app is None:
+            return
+        for sig_name in ("screenAdded", "screenRemoved", "primaryScreenChanged"):
+            sig = getattr(app, sig_name, None)
+            if sig is not None and hasattr(sig, "connect"):
+                try:
+                    sig.connect(self._on_system_screens_changed)
+                except Exception:
+                    pass
+
+    def _bind_watched_screen(self, screen: Any) -> None:
+        if screen is self._watched_screen:
+            return
+        if self._watched_screen is not None:
+            for sig_name in (
+                "availableGeometryChanged",
+                "geometryChanged",
+                "logicalDotsPerInchChanged",
+                "physicalDotsPerInchChanged",
+            ):
+                sig = getattr(self._watched_screen, sig_name, None)
+                if sig is not None and hasattr(sig, "disconnect"):
+                    try:
+                        sig.disconnect(self._schedule_screen_relayout)
+                    except Exception:
+                        pass
+        self._watched_screen = screen
+        if screen is not None:
+            for sig_name in (
+                "availableGeometryChanged",
+                "geometryChanged",
+                "logicalDotsPerInchChanged",
+                "physicalDotsPerInchChanged",
+            ):
+                sig = getattr(screen, sig_name, None)
+                if sig is not None and hasattr(sig, "connect"):
+                    try:
+                        sig.connect(self._schedule_screen_relayout)
+                    except Exception:
+                        pass
+
+    def _on_system_screens_changed(self, *_args: Any) -> None:
+        self._controller.refreshAvailableScreens()
+        self._schedule_screen_relayout()
+
+    def _on_target_screen_changed(self) -> None:
+        self._schedule_screen_relayout()
+
+    def _schedule_screen_relayout(self, *_args: Any) -> None:
+        self._relayout_timer.start()
+
+    def _on_screen_metrics_settled(self) -> None:
+        self._place_on_screen()
+        self._reapply_shape()
+        self._apply_z_order()
+
+    def _apply_z_order(self) -> None:
+        if self._root is None:
+            return
+        report = apply_qt_window_z_order(self._root, self._controller.zOrderMode)
+        self._last_z_order_report = report
+        if report.degraded and report.reason not in ("", "non_win32_platform"):
+            logger.info(
+                "窗口层级降级生效: desired=%s effective=%s reason=%s",
+                report.desired.value,
+                report.effective.value,
+                report.reason,
+            )
+
     def _current_screen_area(self) -> QRect:
-        screen = None
-        if self._root is not None:
+        screen = resolve_qscreen(self._controller.targetScreen)
+        if screen is None and self._root is not None:
             screen = self._root.screen()
         if screen is None:
             screen = QGuiApplication.primaryScreen()
+        self._bind_watched_screen(screen)
         if screen is not None:
             area = screen.availableGeometry()
             if not area.isEmpty():
                 self._screen_area = area
+            if self._root is not None and hasattr(self._root, "setScreen"):
+                try:
+                    if self._root.screen() is not screen:
+                        self._root.setScreen(screen)
+                except Exception:
+                    pass
         return self._screen_area
 
     def _place_on_screen(self) -> QRect:
         area = self._current_screen_area()
         if area.isEmpty() or self._root is None:
             return area
-        width = self.WINDOW_WIDTH
-        height = area.height()
-        x = area.x() + area.width() - width
-        y = area.y()
+        desc = describe_qscreen(self._watched_screen)
+        if desc is not None:
+            x, y, width, height = compute_drawer_geometry(desc, window_width=self.WINDOW_WIDTH)
+        else:
+            width = min(self.WINDOW_WIDTH, max(1, area.width()))
+            height = area.height()
+            x = area.x() + area.width() - width
+            y = area.y()
         if self._root.width() != width:
             self._root.setWidth(width)
         if self._root.height() != height:
@@ -1394,8 +1555,9 @@ class DrawerWindow(QObject):
         area = self._place_on_screen()
         if area.isEmpty():
             return
+        width = self._root.width() if self._root.width() > 0 else self.WINDOW_WIDTH
         if self._resizing:
-            self._root.setMask(QRegion(0, 0, self.WINDOW_WIDTH, area.height()))
+            self._root.setMask(QRegion(0, 0, width, area.height()))
         elif self._last_shape is not None:
             self.updateShape(*self._last_shape)
 
@@ -1411,7 +1573,7 @@ class DrawerWindow(QObject):
             return
 
         self._last_shape = (int(content_height), list(rects))
-        width = self.WINDOW_WIDTH
+        width = self._root.width() if self._root.width() > 0 else self.WINDOW_WIDTH
         height = area.height()
         window_rect = QRegion(0, 0, width, height)
 
@@ -1436,4 +1598,6 @@ class DrawerWindow(QObject):
         self._root.setMask(mask)
 
     def release(self) -> None:
+        self._relayout_timer.stop()
+        self._bind_watched_screen(None)
         self._rinui.release()
