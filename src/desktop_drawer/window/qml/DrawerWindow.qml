@@ -21,13 +21,6 @@ Window {
             Rin.Utils.fontFamily = ctrl.effectiveAppFont
     }
 
-    Component.onCompleted: syncDrawerFont()
-
-    Connections {
-        target: ctrl
-        function onFontChanged() { win.syncDrawerFont() }
-    }
-
     onClosing: Qt.quit()
 
     function expectedVisibleCount() {
@@ -136,13 +129,17 @@ Window {
         scheduleShape(35)
     }
 
-    Component.onCompleted: Qt.callLater(function() { win.refreshLayout(true) })
+    Component.onCompleted: {
+        syncDrawerFont()
+        Qt.callLater(function() { win.refreshLayout(true) })
+    }
     onHeightChanged: scheduleShape(35)
     onWidthChanged: scheduleShape(35)
 
     Connections {
         target: ctrl
         function onCardsChanged() { win.scheduleShape(45) }
+        function onFontChanged() { win.syncDrawerFont() }
         function onDockChanged() { Qt.callLater(function() { win.refreshLayout(true) }) }
         function onFoldChanged(cardId, folded) {
             for (let i = 0; i < cardRepeater.count; ++i) {
