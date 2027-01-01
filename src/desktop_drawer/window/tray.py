@@ -21,6 +21,7 @@ from PySide6.QtQml import QQmlComponent, QQmlContext
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from desktop_drawer.utils.assets import load_app_icon
+from desktop_drawer.utils.single_instance import RESTARTING_FLAG, release_active_guard
 from desktop_drawer.window.drawer_window import DrawerUiController
 
 logger = logging.getLogger(__name__)
@@ -36,15 +37,18 @@ def _diag(msg: str) -> None:
 
 
 def build_restart_argv() -> list[str]:
-    """构造用于重启当前 DeskDrawer 进程的命令行参数。"""
+    """构造用于重启当前 DeskDrawer 进程的命令行参数（附带 --restarting 以兼容防多开锁）。"""
+    extra = [arg for arg in sys.argv[1:] if arg != RESTARTING_FLAG]
+    extra.append(RESTARTING_FLAG)
     if getattr(sys, "frozen", False):
-        return [sys.executable, *sys.argv[1:]]
-    return [sys.executable, "-m", "desktop_drawer.app", *sys.argv[1:]]
+        return [sys.executable, *extra]
+    return [sys.executable, "-m", "desktop_drawer.app", *extra]
 
 
 def _restart_current_app(app: QApplication) -> None:
-    """拉起新实例并优雅退出当前进程。"""
+    """先释放单实例锁，再拉起新实例并优雅退出当前进程。"""
     argv = build_restart_argv()
+    release_active_guard()
     kwargs: dict[str, Any] = {"close_fds": True}
     if sys.platform == "win32":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)

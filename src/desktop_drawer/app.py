@@ -28,11 +28,19 @@ from desktop_drawer.utils.safe_mode import (
     read_safe_mode_setting,
     reset_safe_restart_history,
 )
+from desktop_drawer.utils.single_instance import RESTARTING_FLAG, SingleInstanceGuard
 from desktop_drawer.window.drawer_window import DrawerUiController, DrawerWindow
 from desktop_drawer.window.settings_dialog import SettingsDialog
 from desktop_drawer.window.tray import TrayIcon
 
 _WINDOWS_APP_ID = "DeskDrawer.DesktopDrawer.App"
+
+
+def _resolve_app_root() -> Path:
+    """返回应用根目录：PyInstaller 冻结版取 exe 所在目录，源码版取仓库根目录。"""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[2]
 
 
 def _set_windows_app_id() -> None:
@@ -47,12 +55,19 @@ def _set_windows_app_id() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv if argv is None else argv)
-    repo_root = Path(__file__).resolve().parents[2]
+    app_root = _resolve_app_root()
     roots = StorageRoots(
-        data_root=repo_root / "data",
-        cache_root=repo_root / ".cache",
-        logs_root=repo_root / "logs",
+        data_root=app_root / "data",
+        cache_root=app_root / ".cache",
+        logs_root=app_root / "logs",
     )
+
+    # 单实例防多开：已有实例运行时唤醒旧实例并立即退出；重启链路携带 --restarting 时短暂等待旧进程退出
+    guard = SingleInstanceGuard(roots.cache_root)
+    wait_ms = 2500 if RESTARTING_FLAG in raw_argv else 0
+    if not guard.acquire(wait_ms=wait_ms):
+        guard.notify_existing_instance()
+        return 0
 
     # 在创建窗口前尽早启用安全模式，确保启动期异常也能静默重启或安全退出
     safe_mode_enabled = ("--safe-mode" in raw_argv) or read_safe_mode_setting(roots.data_root)
@@ -100,11 +115,13 @@ def main(argv: list[str] | None = None) -> int:
         settings = SettingsDialog(controller)
         tray = TrayIcon(controller, app, qml_engine=settings.qml_engine, parent=app)
         controller.settingsRequested.connect(settings.show_for)
+        guard.start_activation_listener(lambda: settings.show_for("drawers"))
         app.aboutToQuit.connect(window.release)
         app.aboutToQuit.connect(settings.release)
         app.aboutToQuit.connect(controller.dispose)
         app.aboutToQuit.connect(tray.hide)
         app.aboutToQuit.connect(close_logging)
+        app.aboutToQuit.connect(guard.release)
 
         # 平稳运行 50 秒后重置短时崩溃重启计数
         QTimer.singleShot(50_000, reset_safe_restart_history)
@@ -113,9 +130,12 @@ def main(argv: list[str] | None = None) -> int:
         raise
     except BaseException as exc:
         if is_safe_mode_active():
+            guard.release()
             handle_fatal_error(exc, state_file=roots.cache_root / "safe_mode_state.json")
             return 0
         raise
+    finally:
+        guard.release()
 
 
 if __name__ == "__main__":

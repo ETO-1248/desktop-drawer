@@ -216,7 +216,11 @@ class HostManager:
         self.third_party_plugin_dir = (
             Path(third_party_plugin_dir)
             if third_party_plugin_dir is not None
-            else Path(__file__).resolve().parents[3] / "Plugin"
+            else (
+                Path(sys.executable).resolve().parent / "Plugin"
+                if getattr(sys, "frozen", False)
+                else Path(__file__).resolve().parents[3] / "Plugin"
+            )
         )
         self._migrator = migrator or build_default_migrator()
         self._load_counter = 0

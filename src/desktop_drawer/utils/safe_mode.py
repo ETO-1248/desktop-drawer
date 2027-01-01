@@ -141,7 +141,12 @@ def attempt_silent_restart(
     env = dict(os.environ)
     env[_RESTART_ENV_KEY] = str(max(env_count, len(recent)) + 1)
 
+    from desktop_drawer.utils.single_instance import RESTARTING_FLAG, release_active_guard
+
+    release_active_guard()
     cmd = build_silent_restart_argv()
+    if RESTARTING_FLAG not in cmd:
+        cmd.append(RESTARTING_FLAG)
     kwargs: dict[str, Any] = {
         "close_fds": True,
         "stdin": subprocess.DEVNULL,

@@ -8,6 +8,7 @@ from pathlib import Path
 import platform
 import re
 import subprocess
+import sys
 from typing import Any
 from urllib.request import Request, urlopen
 
@@ -36,6 +37,8 @@ _USER_AGENT = f"DeskDrawer/{PACKAGE_VERSION} (https://github.com/ETO-1248/deskto
 
 
 def _repo_root() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parents[3]
 
 
