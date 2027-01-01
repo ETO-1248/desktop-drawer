@@ -432,8 +432,14 @@ class FourLocaleParityTest(unittest.TestCase):
 
         about_qml = (_SRC_ROOT / "window" / "qml" / "settings_pages" / "AboutPage.qml").read_text(encoding="utf-8")
         self.assertIn("ctrl.githubIconUrl", about_qml)
+        self.assertIn("ctrl.bilibiliUrl", about_qml)
         self.assertIn("ctrl.checkUpdatesNow()", about_qml)
-        self.assertIn("ScrollComboBox", about_qml)
+        self.assertIn("openSourceExpanded", about_qml)
+        self.assertNotIn("setUpdateChannel", about_qml)
+
+        from desktop_drawer.utils.about_info import BILIBILI_URL, read_app_version
+        self.assertEqual(read_app_version(), "0.1.0-alpha.1")
+        self.assertEqual(BILIBILI_URL, "https://b23.tv/VaU04F1")
 
 
 if __name__ == "__main__":

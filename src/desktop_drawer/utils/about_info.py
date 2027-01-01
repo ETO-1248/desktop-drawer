@@ -10,12 +10,13 @@ import subprocess
 from typing import Any
 from urllib.request import Request, urlopen
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.1.0-alpha.1"
 GITHUB_REPO_OWNER = "ETO-1248"
 GITHUB_REPO_NAME = "desktop-drawer"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}"
 GITHUB_ISSUES_URL = f"{GITHUB_REPO_URL}/issues"
 GITHUB_RELEASES_URL = f"{GITHUB_REPO_URL}/releases"
+BILIBILI_URL = "https://b23.tv/VaU04F1"
 
 _USER_AGENT = "DeskDrawer/0.1 (https://github.com/ETO-1248/desktop-drawer)"
 
@@ -25,10 +26,7 @@ def _repo_root() -> Path:
 
 
 def read_app_version() -> str:
-    try:
-        return metadata.version("DeskDrawer")
-    except Exception:
-        return APP_VERSION
+    return APP_VERSION
 
 
 def read_git_commit() -> str:

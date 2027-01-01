@@ -28,6 +28,7 @@ from desktop_drawer.host.container import PluginContainer
 from desktop_drawer.host.context import EventBus, HostContextImpl
 from desktop_drawer.host.manager import HostManager
 from desktop_drawer.utils.about_info import (
+    BILIBILI_URL,
     GITHUB_ISSUES_URL,
     GITHUB_REPO_URL,
     check_github_updates,
@@ -396,6 +397,7 @@ class DrawerUiController(QObject):
     githubIconUrl = Property(str, lambda self: github_icon_url(), constant=True)
     githubRepoUrl = Property(str, lambda self: GITHUB_REPO_URL, constant=True)
     githubIssuesUrl = Property(str, lambda self: GITHUB_ISSUES_URL, constant=True)
+    bilibiliUrl = Property(str, lambda self: BILIBILI_URL, constant=True)
     appVersion = Property(str, lambda self: self._app_version, constant=True)
     buildCommit = Property(str, lambda self: self._build_commit, constant=True)
     runtimeSummary = Property(str, lambda self: self._runtime_summary, constant=True)

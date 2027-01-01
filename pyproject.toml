@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "DeskDrawer"
-version = "0.1.0"
+version = "0.1.0a1"
 description = "面向教学大屏与 PC 桌面的非侵入式右侧无边框独立抽屉卡片组。"
 readme = "README.md"
 requires-python = ">=3.11,<3.16"

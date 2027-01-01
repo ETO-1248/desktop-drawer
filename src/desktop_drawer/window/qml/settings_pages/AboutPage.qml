@@ -3,13 +3,13 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import RinUI
-import DeskDrawerUI
 
-// 关于页面：左置应用图标 + 右侧简介、版本/Commit/运行环境与 GitHub 检查更新、开源许可证、第三方开源项目及更新通道设置
+// 关于页面：左置应用图标 + 右侧简介、版本与检查更新、等宽三钮（GitHub 仓库/问题反馈/开源许可证）+ B 站主页、可折叠开源声明与自动检查更新
 FluentPage {
     id: page
 
     readonly property var hostWin: Window.window
+    property bool openSourceExpanded: false
 
     title: ctrl.strings["settings.tab.about"] || "About"
     horizontalPadding: 36
@@ -210,89 +210,127 @@ FluentPage {
         }
     }
 
-    // 3. 项目主页（GitHub 图标）、反馈、开源许可证与鸣谢按钮行
-    RowLayout {
+    // 3. 等宽等高三按钮（GitHub 仓库 / 问题反馈 / 开源许可证）+ B 站主页入口
+    ColumnLayout {
         Layout.fillWidth: true
         spacing: 8
 
-        Button {
+        GridLayout {
             Layout.fillWidth: true
-            onClicked: ctrl.openExternalUrl(ctrl.githubRepoUrl)
-            contentItem: RowLayout {
-                spacing: 8
-
-                Item { Layout.fillWidth: true }
-
-                Image {
-                    Layout.preferredWidth: 18
-                    Layout.preferredHeight: 18
-                    source: ctrl.githubIconUrl
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                    mipmap: true
-                }
-
-                Text {
-                    typography: Typography.Body
-                    color: Theme.currentTheme.colors.textColor
-                    text: ctrl.strings["settings.about.githubHome"] || "GitHub Homepage"
-                }
-
-                Item { Layout.fillWidth: true }
-            }
-        }
-
-        Button {
-            Layout.fillWidth: true
-            icon.name: "ic_fluent_bug_20_regular"
-            text: ctrl.strings["settings.about.issues"] || "Feedback & Issues"
-            onClicked: ctrl.openExternalUrl(ctrl.githubIssuesUrl)
-        }
-
-        Button {
-            Layout.fillWidth: true
-            icon.name: "ic_fluent_document_20_regular"
-            text: ctrl.strings["settings.about.viewLicense"] || "Open Source License"
-            onClicked: licenseDialog.open()
-        }
-    }
-
-    // 4. 开源许可证与使用的开源项目
-    Column {
-        Layout.fillWidth: true
-        spacing: 4
-
-        Text {
-            typography: Typography.BodyStrong
-            text: ctrl.strings["settings.about.openSourceSection"] || "Open Source & Acknowledgements"
-            bottomPadding: 4
-        }
-
-        SettingCard {
-            width: parent.width
-            icon.name: "ic_fluent_document_20_regular"
-            title: ctrl.strings["settings.about.licenseTitle"] || "MIT License"
-            description: "Copyright (c) 2026 ETO-1248 · " + (ctrl.strings["settings.about.licenseDesc"] || "Free & open-source software")
+            columns: 3
+            columnSpacing: 8
 
             Button {
-                text: ctrl.strings["settings.about.readLicenseBtn"] || "View License"
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                implicitHeight: 36
+                onClicked: ctrl.openExternalUrl(ctrl.githubRepoUrl)
+                contentItem: RowLayout {
+                    spacing: 8
+
+                    Item { Layout.fillWidth: true }
+
+                    Image {
+                        Layout.preferredWidth: 16
+                        Layout.preferredHeight: 16
+                        source: ctrl.githubIconUrl
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
+                        mipmap: true
+                    }
+
+                    Text {
+                        typography: Typography.Body
+                        color: Theme.currentTheme.colors.textColor
+                        text: ctrl.strings["settings.about.githubHome"] || "GitHub Repository"
+                    }
+
+                    Item { Layout.fillWidth: true }
+                }
+            }
+
+            Button {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                implicitHeight: 36
+                icon.name: "ic_fluent_bug_20_regular"
+                text: ctrl.strings["settings.about.issues"] || "Feedback & Issues"
+                onClicked: ctrl.openExternalUrl(ctrl.githubIssuesUrl)
+            }
+
+            Button {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                implicitHeight: 36
+                icon.name: "ic_fluent_document_20_regular"
+                text: ctrl.strings["settings.about.viewLicense"] || "Open Source License"
                 onClicked: licenseDialog.open()
             }
         }
 
-        Repeater {
-            model: ctrl.thirdPartyProjects
+        Button {
+            Layout.fillWidth: true
+            implicitHeight: 36
+            icon.name: "ic_fluent_open_20_regular"
+            text: (ctrl.strings["settings.about.bilibiliHome"] || "Bilibili Homepage") + "  ·  " + ctrl.bilibiliUrl
+            onClicked: ctrl.openExternalUrl(ctrl.bilibiliUrl)
+        }
+    }
 
-            delegate: SettingCard {
-                width: parent.width
-                icon.name: "ic_fluent_code_20_regular"
-                title: modelData.name + "  (" + modelData.license + ")"
-                description: modelData.desc
+    // 4. 开源许可证与使用的开源项目（可折叠卡片，默认折叠）
+    Column {
+        Layout.fillWidth: true
+        spacing: 4
+
+        SettingCard {
+            width: parent.width
+            clickable: true
+            icon.name: "ic_fluent_code_20_regular"
+            title: ctrl.strings["settings.about.openSourceSection"] || "License & Open Source Projects"
+            description: ctrl.strings["settings.about.openSourceSummary"] || "Click to expand MIT license and third-party open-source projects"
+            onClicked: page.openSourceExpanded = !page.openSourceExpanded
+
+            IconWidget {
+                icon: page.openSourceExpanded
+                    ? "ic_fluent_chevron_up_20_regular"
+                    : "ic_fluent_chevron_down_20_regular"
+                size: 16
+                color: Theme.currentTheme.colors.textSecondaryColor
+            }
+        }
+
+        Column {
+            visible: page.openSourceExpanded
+            width: parent.width
+            leftPadding: 14
+            spacing: 4
+
+            SettingCard {
+                width: parent.width - parent.leftPadding
+                icon.name: "ic_fluent_document_20_regular"
+                title: ctrl.strings["settings.about.licenseTitle"] || "MIT License"
+                description: "Copyright (c) 2026 ETO-1248 · " + (ctrl.strings["settings.about.licenseDesc"] || "Free & open-source software")
 
                 Button {
-                    icon.name: "ic_fluent_open_20_regular"
-                    text: ctrl.strings["settings.about.visitProject"] || "Website"
-                    onClicked: ctrl.openExternalUrl(modelData.url)
+                    text: ctrl.strings["settings.about.readLicenseBtn"] || "View License"
+                    onClicked: licenseDialog.open()
+                }
+            }
+
+            Repeater {
+                model: ctrl.thirdPartyProjects
+
+                delegate: SettingCard {
+                    width: parent.width - parent.leftPadding
+                    icon.name: "ic_fluent_code_20_regular"
+                    title: modelData.name + "  (" + modelData.license + ")"
+                    description: modelData.desc
+
+                    Button {
+                        icon.name: "ic_fluent_open_20_regular"
+                        text: ctrl.strings["settings.about.visitProject"] || "Website"
+                        onClicked: ctrl.openExternalUrl(modelData.url)
+                    }
                 }
             }
         }
@@ -307,23 +345,6 @@ FluentPage {
             typography: Typography.BodyStrong
             text: ctrl.strings["settings.about.updateSection"] || "Updates"
             bottomPadding: 4
-        }
-
-        SettingCard {
-            width: parent.width
-            icon.name: "ic_fluent_globe_20_regular"
-            title: ctrl.strings["settings.about.updateChannel"] || "Update channel"
-            description: ctrl.strings["settings.about.updateChannelDesc"] || ""
-
-            ScrollComboBox {
-                Layout.preferredWidth: 210
-                model: [
-                    ctrl.strings["settings.about.channel.release"] || "Release",
-                    ctrl.strings["settings.about.channel.main"] || "Main (Dev)"
-                ]
-                currentIndex: ctrl.updateChannel === "main" ? 1 : 0
-                onActivated: (idx) => ctrl.setUpdateChannel(idx === 1 ? "main" : "release")
-            }
         }
 
         SettingCard {
