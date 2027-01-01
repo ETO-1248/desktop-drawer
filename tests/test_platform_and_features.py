@@ -437,9 +437,12 @@ class FourLocaleParityTest(unittest.TestCase):
         self.assertIn("openSourceExpanded", about_qml)
         self.assertNotIn("setUpdateChannel", about_qml)
 
-        from desktop_drawer.utils.about_info import BILIBILI_URL, read_app_version
+        from desktop_drawer.utils.about_info import BILIBILI_URL, _parse_semver_tuple, read_app_version
         self.assertEqual(read_app_version(), "0.1.0-beta.1")
         self.assertEqual(BILIBILI_URL, "https://b23.tv/VaU04F1")
+        self.assertLess(_parse_semver_tuple("v0.1.0-alpha.1"), _parse_semver_tuple("v0.1.0-beta.1"))
+        self.assertLess(_parse_semver_tuple("v0.1.0-beta.1"), _parse_semver_tuple("v0.1.0-beta.2"))
+        self.assertLess(_parse_semver_tuple("v0.1.0-beta.1"), _parse_semver_tuple("v0.1.0"))
 
     def test_settings_performance_and_memory_reclaim(self) -> None:
         detail_qml = (_SRC_ROOT / "window" / "qml" / "settings_pages" / "DrawerDetailPage.qml").read_text(encoding="utf-8")

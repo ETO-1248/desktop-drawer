@@ -127,14 +127,23 @@ def third_party_projects() -> list[dict[str, str]]:
     ]
 
 
-def _parse_semver_tuple(raw: str) -> tuple[int, ...]:
-    cleaned = str(raw or "").strip().lstrip("vV").split("-", 1)[0]
-    nums: list[int] = []
-    for part in cleaned.split("."):
-        digits = "".join(ch for ch in part if ch.isdigit())
-        if digits:
-            nums.append(int(digits))
-    return tuple(nums) if nums else (0,)
+def _parse_semver_tuple(raw: str) -> tuple[tuple[int, ...], int, int]:
+    """解析版本为 ((major, minor, patch), stage_rank, pre_num)，保证 alpha < beta < rc < 正式版。"""
+    text = str(raw or "").strip().lstrip("vV").lower()
+    if not text:
+        return ((0, 0, 0), 3, 0)
+    m = re.match(r"^(\d+(?:\.\d+)*)(?:[-.]?(alpha|a|beta|b|rc)[-.]?(\d*))?", text)
+    if not m:
+        return ((0, 0, 0), 3, 0)
+    nums = [int(part) for part in m.group(1).split(".") if part.isdigit()]
+    while len(nums) < 3:
+        nums.append(0)
+    stage_raw = m.group(2)
+    if not stage_raw:
+        return (tuple(nums), 3, 0)
+    stage_rank = {"a": 0, "alpha": 0, "b": 1, "beta": 1, "rc": 2}.get(stage_raw, 3)
+    pre_num = int(m.group(3)) if m.group(3) else 0
+    return (tuple(nums), stage_rank, pre_num)
 
 
 def _http_get_github_json(url: str, timeout: float = 6.0) -> Any:
