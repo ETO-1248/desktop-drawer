@@ -69,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     controller = DrawerUiController(host, app=app, loaded_fonts=loaded_fonts)
     window = DrawerWindow(controller)
     settings = SettingsDialog(controller)
-    tray = TrayIcon(controller, app, parent=app)
+    tray = TrayIcon(controller, app, qml_engine=settings.qml_engine, parent=app)
     controller.settingsRequested.connect(settings.show_for)
     app.aboutToQuit.connect(window.release)
     app.aboutToQuit.connect(settings.release)

@@ -1,9 +1,10 @@
-"""DeskDrawer 系统托盘图标与 RinUI Fluent 右键菜单。
+"""DeskDrawer 系统托盘图标与纯无边框 RinUI Fluent 右键菜单。
 
 - 托盘图标采用 Qt ``QSystemTrayIcon`` + 内置 DR 图标；
 - 左键单击 / 双击托盘图标打开总控设置窗口；
-- 右键弹出基于 RinUI 的 Fluent 圆角悬浮菜单（``TrayMenuWindow.qml``，自动跟随深浅主题与全局字体）；
-- Windows 下若检测到当前进程处于 Low Integrity 沙箱级别，自动在终端输出 UIPI 提示，避免无声消失。
+- 右键通过 ``QQmlComponent`` 直接实例化 ``TrayMenuWindow.qml``（不经过 ``RinUIWindow``，
+  从而避免 WinEventManager 注入 Windows 窗口标题栏与最小化/最大化按钮），呈现纯正的 RinUI Fluent 悬浮右键菜单；
+- Windows 下若检测到当前进程处于 Low Integrity 沙箱级别，自动在终端输出 UIPI 提示。
 """
 
 from __future__ import annotations
@@ -11,11 +12,12 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 import sys
+from typing import Any
 
-from PySide6.QtCore import QObject, QPoint, QRectF, Qt, Slot
+from PySide6.QtCore import QObject, QPoint, QRectF, Qt, QUrl, Slot
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QPainter, QPixmap
+from PySide6.QtQml import QQmlComponent, QQmlContext
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
-from RinUI import RinUIWindow, Theme
 
 from desktop_drawer.utils.assets import load_app_icon
 from desktop_drawer.window.drawer_window import DrawerUiController
@@ -59,7 +61,6 @@ def _warn_if_windows_low_integrity() -> None:
                 token, TokenIntegrityLevel, buf, needed.value, ctypes.byref(needed)
             ):
                 return
-            # TOKEN_MANDATORY_LABEL 的首字段为 PSID
             psid = ctypes.c_void_p.from_buffer(buf).value
             if not psid:
                 return
@@ -84,32 +85,31 @@ def _warn_if_windows_low_integrity() -> None:
 
 
 class _RinTrayMenu(QObject):
-    """托管 RinUI Fluent 托盘右键菜单窗口（TrayMenuWindow.qml）。"""
+    """通过共享 RinUI QML 引擎直接创建纯无边框 Qt.Popup 菜单（绝不走 RinUIWindow 窗口框架）。"""
 
     def __init__(
         self,
         controller: DrawerUiController,
         app: QApplication,
+        qml_engine: Any,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._controller = controller
         self._app = app
-        self._rinui = RinUIWindow(None)
-        self._rinui.engine.addImportPath(str(_QML_DIR))
-        ctx = self._rinui.engine.rootContext()
-        ctx.setContextProperty("ctrl", controller)
-        ctx.setContextProperty("trayHost", self)
-        self._rinui.load(str(_QML_DIR / "TrayMenuWindow.qml"))
-        self._root = self._rinui.root_window
-        self._apply_theme()
-        controller.themeChanged.connect(self._apply_theme)
-
-    def _apply_theme(self) -> None:
-        try:
-            self._rinui.setTheme(Theme.Dark if self._controller.darkTheme else Theme.Light)
-        except Exception:
-            pass
+        self._context = QQmlContext(qml_engine.rootContext(), self)
+        self._context.setContextProperty("trayHost", self)
+        self._component = QQmlComponent(
+            qml_engine,
+            QUrl.fromLocalFile(str((_QML_DIR / "TrayMenuWindow.qml").resolve())),
+            self,
+        )
+        if self._component.status() != QQmlComponent.Status.Ready:
+            raise RuntimeError(self._component.errorString())
+        obj = self._component.create(self._context)
+        if obj is None:
+            raise RuntimeError("Failed to create TrayMenuWindow.qml instance")
+        self._root = obj
 
     @Slot()
     def openSettings(self) -> None:
@@ -122,26 +122,26 @@ class _RinTrayMenu(QObject):
     def show_at(self, global_pos: QPoint) -> None:
         if self._root is None:
             return
-        self._apply_theme()
-        width = max(int(self._root.width()), 204)
-        height = max(int(self._root.height()), 108)
+        shadow_pad = int(self._root.property("shadowPad") or 16)
+        width = max(int(self._root.width()), 196)
+        height = max(int(self._root.height()), 114)
         screen = QGuiApplication.screenAt(global_pos) or QGuiApplication.primaryScreen()
         if screen is not None:
             geom = screen.geometry()
             avail = screen.availableGeometry()
-            # 优先在鼠标左上方展开（适配底部任务栏），空间不足时自动翻转并夹紧到屏幕内
-            x = global_pos.x() - 12
-            if x + width > geom.right() - 4:
-                x = global_pos.x() - width + 12
-            x = max(geom.left() + 4, min(x, geom.right() - width - 4))
+            # 菜单主体（扣除阴影外边距）贴近鼠标上方弹出，自动避免越出屏幕边界
+            x = global_pos.x() - shadow_pad - 6
+            if x + width - shadow_pad > geom.right() - 4:
+                x = global_pos.x() - width + shadow_pad + 6
+            x = max(geom.left() - shadow_pad + 4, min(x, geom.right() - width + shadow_pad - 4))
 
-            y = global_pos.y() - height + 8
-            if y < avail.top() + 4:
-                y = global_pos.y() - 8
-            y = max(geom.top() + 4, min(y, geom.bottom() - height - 4))
+            y = global_pos.y() - height + shadow_pad - 4
+            if y + shadow_pad < avail.top() + 4:
+                y = global_pos.y() - shadow_pad + 4
+            y = max(geom.top() - shadow_pad + 4, min(y, geom.bottom() - height + shadow_pad - 4))
         else:
-            x = global_pos.x()
-            y = global_pos.y() - height
+            x = global_pos.x() - shadow_pad
+            y = global_pos.y() - height + shadow_pad
 
         self._root.setX(x)
         self._root.setY(y)
@@ -158,19 +158,23 @@ class _RinTrayMenu(QObject):
 
     def release(self) -> None:
         self.hide()
-        try:
-            self._rinui.release()
-        except Exception:
-            pass
+        if self._root is not None:
+            try:
+                self._root.deleteLater()
+            except Exception:
+                pass
+            self._root = None
 
 
 class TrayIcon(QObject):
-    """DeskDrawer 系统托盘入口（Qt QSystemTrayIcon + RinUI Fluent 右键菜单）。"""
+    """DeskDrawer 系统托盘入口（Qt QSystemTrayIcon + 纯无边框 RinUI Fluent 右键菜单）。"""
 
     def __init__(
         self,
         controller: DrawerUiController,
         app: QApplication,
+        *,
+        qml_engine: Any = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -188,10 +192,13 @@ class TrayIcon(QObject):
         self._tray.setToolTip("DeskDrawer")
         self._tray.activated.connect(self._on_activated)
 
-        try:
-            self._rin_menu = _RinTrayMenu(controller, app, parent=self)
-        except Exception as exc:
-            _diag(f"RinUI tray menu init failed, falling back to QMenu: {exc!r}")
+        if qml_engine is not None:
+            try:
+                self._rin_menu = _RinTrayMenu(controller, app, qml_engine, parent=self)
+            except Exception as exc:
+                _diag(f"RinUI tray menu init failed, falling back to QMenu: {exc!r}")
+
+        if self._rin_menu is None:
             self._fallback_menu = self._build_fallback_menu()
             self._tray.setContextMenu(self._fallback_menu)
             controller.stringsChanged.connect(self._refresh_fallback_menu)

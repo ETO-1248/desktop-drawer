@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import RinUI
 
-// RinUI Fluent 风格系统托盘右键菜单（跟随主题与全局字体，点击外部或按 Esc 自动关闭）
+// 纯无边框 RinUI Fluent 托盘右键悬浮菜单（通过 QQmlComponent 直接创建，绝不挂载 Win32 窗口标题栏/三键）
 Window {
     id: win
     objectName: "trayMenuWindow"
@@ -11,9 +11,12 @@ Window {
     color: "transparent"
     visible: false
 
-    readonly property int shadowPad: 12
-    width: Math.max(180, menuContent.implicitWidth + 10) + shadowPad * 2
-    height: menuContent.implicitHeight + 12 + shadowPad * 2
+    readonly property int shadowPad: 16
+    readonly property int cardWidth: Math.max(164, menuContent.implicitWidth + 12)
+    readonly property int cardHeight: menuContent.implicitHeight + 12
+
+    width: cardWidth + shadowPad * 2
+    height: cardHeight + shadowPad * 2
 
     function syncMenuFont() {
         if (ctrl && ctrl.effectiveAppFont)
@@ -47,23 +50,12 @@ Window {
         Keys.onEscapePressed: win.visible = false
     }
 
-    // 弹出阴影层 + Fluent 圆角菜单表面
-    Rectangle {
-        id: menuSurface
+    Item {
+        id: menuContainer
         x: win.shadowPad
         y: win.shadowPad
-        width: win.width - win.shadowPad * 2
-        height: win.height - win.shadowPad * 2
-        radius: Theme.currentTheme.appearance.windowRadius
-        color: Theme.currentTheme.colors.backgroundAcrylicColor
-        border.width: 1
-        border.color: Theme.currentTheme.colors.flyoutBorderColor
-
-        layer.enabled: true
-        layer.effect: Shadow {
-            style: "flyout"
-            source: menuSurface
-        }
+        width: win.cardWidth
+        height: win.cardHeight
 
         transform: Translate {
             id: slideOffset
@@ -73,20 +65,38 @@ Window {
         ParallelAnimation {
             id: openAnim
             NumberAnimation {
-                target: menuSurface
+                target: menuContainer
                 property: "opacity"
                 from: 0.0
                 to: 1.0
-                duration: 130
+                duration: 120
                 easing.type: Easing.OutCubic
             }
             NumberAnimation {
                 target: slideOffset
                 property: "y"
-                from: 8
+                from: 6
                 to: 0
-                duration: 150
+                duration: 140
                 easing.type: Easing.OutCubic
+            }
+        }
+
+        // 独立背景层承载阴影，避免模糊内部文字与图标
+        Rectangle {
+            id: bgCard
+            anchors.fill: parent
+            radius: Theme.currentTheme.appearance.windowRadius
+            color: Theme.currentTheme.colors.backgroundAcrylicColor
+            border.width: 1
+            border.color: ctrl.darkTheme
+                ? Qt.rgba(1, 1, 1, 0.09)
+                : Theme.currentTheme.colors.flyoutBorderColor
+
+            layer.enabled: true
+            layer.effect: Shadow {
+                style: "flyout"
+                source: bgCard
             }
         }
 
@@ -98,10 +108,9 @@ Window {
 
             // 菜单项 1：打开设置
             Rectangle {
-                id: openItem
                 Layout.fillWidth: true
-                implicitWidth: openRow.implicitWidth + 28
-                implicitHeight: 34
+                implicitWidth: openRow.implicitWidth + 24
+                implicitHeight: 32
                 radius: Theme.currentTheme.appearance.buttonRadius
                 color: openMouse.pressed
                     ? Theme.currentTheme.colors.subtleTertiaryColor
@@ -109,20 +118,20 @@ Window {
                         ? Theme.currentTheme.colors.subtleSecondaryColor
                         : "transparent")
 
-                Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutQuart } }
+                Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutQuart } }
 
                 RowLayout {
                     id: openRow
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 14
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 12
                     spacing: 10
 
                     IconWidget {
                         icon: "ic_fluent_settings_20_regular"
-                        size: 16
+                        size: 15
                         color: Theme.currentTheme.colors.textColor
                     }
 
@@ -150,8 +159,8 @@ Window {
             // 分隔线
             Rectangle {
                 Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
+                Layout.leftMargin: 6
+                Layout.rightMargin: 6
                 Layout.topMargin: 2
                 Layout.bottomMargin: 2
                 implicitHeight: 1
@@ -160,10 +169,9 @@ Window {
 
             // 菜单项 2：退出程序
             Rectangle {
-                id: quitItem
                 Layout.fillWidth: true
-                implicitWidth: quitRow.implicitWidth + 28
-                implicitHeight: 34
+                implicitWidth: quitRow.implicitWidth + 24
+                implicitHeight: 32
                 radius: Theme.currentTheme.appearance.buttonRadius
                 color: quitMouse.pressed
                     ? Theme.currentTheme.colors.subtleTertiaryColor
@@ -171,20 +179,20 @@ Window {
                         ? Theme.currentTheme.colors.subtleSecondaryColor
                         : "transparent")
 
-                Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutQuart } }
+                Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutQuart } }
 
                 RowLayout {
                     id: quitRow
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 14
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 12
                     spacing: 10
 
                     IconWidget {
                         icon: "ic_fluent_arrow_exit_20_regular"
-                        size: 16
+                        size: 15
                         color: Theme.currentTheme.colors.textColor
                     }
 

@@ -32,6 +32,10 @@ class SettingsDialog(QObject):
         self._apply_theme()
         controller.themeChanged.connect(self._apply_theme)
 
+    @property
+    def qml_engine(self):
+        return self._rinui.engine
+
     def _apply_theme(self) -> None:
         try:
             self._rinui.setTheme(Theme.Dark if self._controller.darkTheme else Theme.Light)
