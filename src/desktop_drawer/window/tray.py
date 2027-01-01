@@ -1,10 +1,11 @@
 """DeskDrawer 系统托盘图标与菜单。
 
-Windows 11 优先采用原生 Win32 ``Shell_NotifyIcon``（通过 RinUI 依赖的 ``pywin32``）：
-- 使用原生 BMP/DIB 多尺寸 ``dr_icon.ico`` + 独立隐藏窗口接收托盘回调；
+Windows 11 优先采用原生 Win32 ``Shell_NotifyIcon``（严格遵循官方 pywin32 taskbar 模式）：
+- 使用 ``message_map`` 字典绑定 ``WNDCLASS.lpfnWndProc``；
+- 使用标准 32 位 BMP/DIB 多尺寸 ``dr_icon.ico``；
 - 监听 ``TaskbarCreated``，资源管理器重启后自动恢复托盘图标；
-- 左键点击直接唤起总控设置，右键弹出原生菜单（打开设置 / 退出程序）；
-- 若非 Windows 或未安装 ``pywin32``，自动回退到 Qt ``QSystemTrayIcon``。
+- 左键单击/双击唤起总控设置，右键弹出原生菜单（打开设置 / 退出程序）；
+- 若非 Windows 或初始化失败，自动回退 Qt ``QSystemTrayIcon`` 并输出诊断信息。
 """
 
 from __future__ import annotations
@@ -22,14 +23,21 @@ from desktop_drawer.window.drawer_window import DrawerUiController
 
 logger = logging.getLogger(__name__)
 
-_WIN32_TRAY_MSG = 0x0400 + 20  # WM_USER + 20
-_CMD_OPEN_SETTINGS = 1001
-_CMD_QUIT = 1002
-_TRAY_UID = 1
+_WIN32_TRAY_MSG = 0x0400 + 20  # win32con.WM_USER + 20
+_CMD_OPEN_SETTINGS = 1023
+_CMD_QUIT = 1025
+
+
+def _diag(msg: str) -> None:
+    logger.info(msg)
+    try:
+        print(f"[DeskDrawer Tray] {msg}", file=sys.stderr, flush=True)
+    except Exception:
+        pass
 
 
 class _Win32TrayBackend(QObject):
-    """基于 Win32 Shell_NotifyIcon 的原生 Windows 托盘实现（运行于 Qt 主线程消息循环）。"""
+    """基于官方 pywin32 Shell_NotifyIcon 模式的原生 Windows 托盘实现。"""
 
     def __init__(
         self,
@@ -41,80 +49,76 @@ class _Win32TrayBackend(QObject):
         import win32api  # type: ignore[import-not-found]
         import win32con  # type: ignore[import-not-found]
         import win32gui  # type: ignore[import-not-found]
+        import winerror  # type: ignore[import-not-found]
 
         self._win32api = win32api
         self._win32con = win32con
         self._win32gui = win32gui
+        self._winerror = winerror
         self._controller = controller
         self._app = app
         self._hwnd: int = 0
         self._hicon: int = 0
         self._owns_hicon: bool = False
         self._added: bool = False
-        self._class_atom: Any = None
+        self._class_name: str = f"DeskDrawerTrayClass_{id(self)}"
         self._retry_left: int = 5
-        self._taskbar_created_msg: int = win32gui.RegisterWindowMessage("TaskbarCreated")
 
         self._create_window()
         self._hicon, self._owns_hicon = self._load_hicon()
         self._add_icon()
+        # 事件循环启动后再补检一次，确保若启动初期失败可立即重试
+        QTimer.singleShot(250, self._add_icon)
 
     def _create_window(self) -> None:
         win32api = self._win32api
+        win32con = self._win32con
         win32gui = self._win32gui
-        hinst = win32api.GetModuleHandle(None)
-        class_name = f"DeskDrawerTrayWnd_{id(self)}"
+        winerror = self._winerror
 
-        def _wnd_proc(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
-            if msg == self._taskbar_created_msg and self._taskbar_created_msg != 0:
-                self._added = False
-                QTimer.singleShot(200, self._add_icon)
-                return 0
-            if msg == _WIN32_TRAY_MSG:
-                event = lparam & 0xFFFF
-                if event in (
-                    self._win32con.WM_LBUTTONUP,
-                    self._win32con.WM_LBUTTONDBLCLK,
-                ):
-                    QTimer.singleShot(0, self._open_settings)
-                    return 0
-                if event in (
-                    self._win32con.WM_RBUTTONUP,
-                    self._win32con.WM_CONTEXTMENU,
-                ):
-                    QTimer.singleShot(0, self._show_context_menu)
-                    return 0
-                return 0
-            if msg == self._win32con.WM_DESTROY:
-                return 0
-            return win32gui.DefWindowProc(hwnd, msg, wparam, lparam)
+        msg_taskbar_restart = win32gui.RegisterWindowMessage("TaskbarCreated")
+        self._message_map = {
+            msg_taskbar_restart: self._on_restart,
+            win32con.WM_DESTROY: self._on_destroy,
+            win32con.WM_COMMAND: self._on_command,
+            _WIN32_TRAY_MSG: self._on_taskbar_notify,
+        }
 
-        # 保留对回调函数的强引用，防止 GC 回收
-        self._wnd_proc_ref = _wnd_proc
         wc = win32gui.WNDCLASS()
-        wc.hInstance = hinst
-        wc.lpszClassName = class_name
-        wc.lpfnWndProc = _wnd_proc
-        self._class_atom = win32gui.RegisterClass(wc)
-        # 顶层隐藏窗口（非 HWND_MESSAGE）才能收到系统广播的 TaskbarCreated
+        hinst = wc.hInstance = win32api.GetModuleHandle(None)
+        wc.lpszClassName = self._class_name
+        wc.style = win32con.CS_VREDRAW | win32con.CS_HREDRAW
+        wc.hCursor = win32api.LoadCursor(0, win32con.IDC_ARROW)
+        wc.hbrBackground = win32con.COLOR_WINDOW
+        wc.lpfnWndProc = self._message_map
+
+        try:
+            win32gui.RegisterClass(wc)
+        except win32gui.error as err:
+            if err.winerror != winerror.ERROR_CLASS_ALREADY_EXISTS:
+                raise
+
+        style = win32con.WS_OVERLAPPED | win32con.WS_SYSMENU
         self._hwnd = win32gui.CreateWindow(
-            self._class_atom,
+            wc.lpszClassName,
             "DeskDrawerTray",
+            style,
             0,
             0,
-            0,
-            0,
-            0,
+            win32con.CW_USEDEFAULT,
+            win32con.CW_USEDEFAULT,
             0,
             0,
             hinst,
             None,
         )
+        win32gui.UpdateWindow(self._hwnd)
 
     def _load_hicon(self) -> tuple[int, bool]:
         win32api = self._win32api
         win32con = self._win32con
         win32gui = self._win32gui
+        hinst = win32api.GetModuleHandle(None)
 
         ico = icon_path("ico")
         if ico.is_file():
@@ -122,7 +126,7 @@ class _Win32TrayBackend(QObject):
                 cx = win32api.GetSystemMetrics(win32con.SM_CXSMICON) or 16
                 cy = win32api.GetSystemMetrics(win32con.SM_CYSMICON) or 16
                 hicon = win32gui.LoadImage(
-                    0,
+                    hinst,
                     str(ico.resolve()),
                     win32con.IMAGE_ICON,
                     cx,
@@ -132,10 +136,10 @@ class _Win32TrayBackend(QObject):
                 if hicon:
                     return int(hicon), True
             except Exception as exc:
-                logger.warning("Win32 LoadImage(%s) 失败: %s", ico, exc)
+                _diag(f"LoadImage(smicon {ico}) failed: {exc}")
             try:
                 hicon = win32gui.LoadImage(
-                    0,
+                    hinst,
                     str(ico.resolve()),
                     win32con.IMAGE_ICON,
                     0,
@@ -145,9 +149,8 @@ class _Win32TrayBackend(QObject):
                 if hicon:
                     return int(hicon), True
             except Exception as exc:
-                logger.warning("Win32 LoadImage(default size) 失败: %s", exc)
+                _diag(f"LoadImage(default {ico}) failed: {exc}")
 
-        # 最后回退系统应用图标，绝不传 NULL hIcon
         fallback = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
         return int(fallback), False
 
@@ -156,16 +159,52 @@ class _Win32TrayBackend(QObject):
             return
         win32gui = self._win32gui
         flags = win32gui.NIF_ICON | win32gui.NIF_MESSAGE | win32gui.NIF_TIP
-        nid = (self._hwnd, _TRAY_UID, flags, _WIN32_TRAY_MSG, self._hicon, "DeskDrawer")
+        nid = (self._hwnd, 0, flags, _WIN32_TRAY_MSG, self._hicon, "DeskDrawer")
         try:
             win32gui.Shell_NotifyIcon(win32gui.NIM_ADD, nid)
             self._added = True
-            logger.info("Win32 原生系统托盘已注册 (hwnd=%s, hicon=%s)", self._hwnd, self._hicon)
+            _diag(f"Win32 Shell_NotifyIcon(NIM_ADD) OK (hwnd={self._hwnd}, hicon={self._hicon})")
         except Exception as exc:
-            logger.warning("Shell_NotifyIcon(NIM_ADD) 失败，剩余重试 %d 次: %s", self._retry_left, exc)
+            _diag(f"Win32 Shell_NotifyIcon(NIM_ADD) failed (retries={self._retry_left}): {exc}")
             if self._retry_left > 0:
                 self._retry_left -= 1
                 QTimer.singleShot(1000, self._add_icon)
+
+    def _on_restart(self, _hwnd: int, _msg: int, _wparam: int, _lparam: int) -> int:
+        self._added = False
+        QTimer.singleShot(200, self._add_icon)
+        return 0
+
+    def _on_destroy(self, _hwnd: int, _msg: int, _wparam: int, _lparam: int) -> int:
+        if self._hwnd and self._added:
+            try:
+                self._win32gui.Shell_NotifyIcon(self._win32gui.NIM_DELETE, (self._hwnd, 0))
+            except Exception:
+                pass
+            self._added = False
+        return 0
+
+    def _on_command(self, _hwnd: int, _msg: int, wparam: int, _lparam: int) -> int:
+        cmd_id = self._win32api.LOWORD(wparam)
+        if cmd_id == _CMD_OPEN_SETTINGS:
+            QTimer.singleShot(0, self._open_settings)
+        elif cmd_id == _CMD_QUIT:
+            QTimer.singleShot(0, self._app.quit)
+        return 0
+
+    def _on_taskbar_notify(self, _hwnd: int, _msg: int, _wparam: int, lparam: int) -> int:
+        event = lparam & 0xFFFF
+        if event in (
+            self._win32con.WM_LBUTTONUP,
+            self._win32con.WM_LBUTTONDBLCLK,
+        ):
+            QTimer.singleShot(0, self._open_settings)
+        elif event in (
+            self._win32con.WM_RBUTTONUP,
+            self._win32con.WM_CONTEXTMENU,
+        ):
+            QTimer.singleShot(0, self._show_context_menu)
+        return 1
 
     def _open_settings(self) -> None:
         self._controller.openSettings("")
@@ -189,9 +228,9 @@ class _Win32TrayBackend(QObject):
                 win32gui.SetForegroundWindow(self._hwnd)
             except Exception:
                 pass
-            cmd = win32gui.TrackPopupMenu(
+            win32gui.TrackPopupMenu(
                 menu,
-                win32con.TPM_LEFTALIGN | win32con.TPM_RIGHTBUTTON | win32con.TPM_RETURNCMD,
+                win32con.TPM_LEFTALIGN | win32con.TPM_RIGHTBUTTON,
                 pos[0],
                 pos[1],
                 0,
@@ -202,16 +241,11 @@ class _Win32TrayBackend(QObject):
         finally:
             win32gui.DestroyMenu(menu)
 
-        if cmd == _CMD_OPEN_SETTINGS:
-            QTimer.singleShot(0, self._open_settings)
-        elif cmd == _CMD_QUIT:
-            QTimer.singleShot(0, self._app.quit)
-
     def hide(self) -> None:
         win32gui = self._win32gui
         if self._hwnd and self._added:
             try:
-                win32gui.Shell_NotifyIcon(win32gui.NIM_DELETE, (self._hwnd, _TRAY_UID))
+                win32gui.Shell_NotifyIcon(win32gui.NIM_DELETE, (self._hwnd, 0))
             except Exception:
                 pass
             self._added = False
@@ -250,6 +284,10 @@ class _QtTrayBackend(QObject):
         self._tray.activated.connect(self._on_activated)
         controller.stringsChanged.connect(self._refresh_menu)
         self._tray.show()
+        _diag(
+            f"Qt QSystemTrayIcon shown (available={QSystemTrayIcon.isSystemTrayAvailable()}, "
+            f"visible={self._tray.isVisible()}, iconNull={self._icon.isNull()})"
+        )
 
     def _load_icon(self) -> QIcon:
         icon = load_app_icon()
@@ -320,7 +358,7 @@ class TrayIcon(QObject):
                 self.available = True
                 return
             except Exception as exc:
-                logger.warning("Win32 原生托盘初始化失败，回退 Qt QSystemTrayIcon: %s", exc)
+                _diag(f"Win32 backend init failed, falling back to Qt: {exc!r}")
         self._backend = _QtTrayBackend(controller, app, parent=self)
         self.backend_name = "qt"
         self.available = QSystemTrayIcon.isSystemTrayAvailable()

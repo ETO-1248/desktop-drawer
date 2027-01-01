@@ -10,6 +10,16 @@ Column {
     property var bridge: null
     spacing: 4
 
+    // 显式适配深浅主题，避免未定义颜色回退为纯白导致深色模式下白字撞背景
+    readonly property bool isDark: (typeof ctrl !== "undefined" && ctrl) ? ctrl.darkTheme : false
+    readonly property color previewCardBg: isDark ? "#232730" : "#F3F6FA"
+    readonly property color previewCardBorder: isDark ? "#3A4252" : "#D6DFEA"
+    readonly property color previewTileBg: isDark ? "#2E3440" : "#FFFFFF"
+    readonly property color previewTileBgHover: isDark ? "#3A4252" : "#EBF1F8"
+    readonly property color previewTileBorder: isDark ? "#454F63" : "#D8E0EA"
+    readonly property color previewTileText: isDark ? "#F1F5F9" : "#0F172A"
+    readonly property color previewDropBg: isDark ? "#E6232730" : "#E6F3F6FA"
+
     // 布局画布拖拽状态（支持按住即拖、跨行跨图标排序、锁定外层页面滚动）
     property int dragSourceIndex: -1
     property string dragItemId: ""
@@ -275,11 +285,11 @@ Column {
                 width: Math.min(parent.width, simCanvas.cols * simCanvas.tileSize + (simCanvas.cols - 1) * simCanvas.gap + 28)
                 height: parent.height - 36
                 radius: 14
-                color: Theme.currentTheme.colors.cardBackgroundColor
+                color: root.previewCardBg
                 border.width: simDropArea.containsDrag ? 2 : 1
                 border.color: simDropArea.containsDrag
                     ? Theme.currentTheme.colors.primaryColor
-                    : Theme.currentTheme.colors.cardBorderColor
+                    : root.previewCardBorder
 
                 Text {
                     visible: simCanvas.tileList.length === 0 && !simDropArea.containsDrag
@@ -315,16 +325,16 @@ Column {
                             color: broken
                                 ? Theme.currentTheme.colors.systemCriticalBackgroundColor
                                 : (isDropTarget
-                                    ? Theme.currentTheme.colors.subtleFillColorTertiary
+                                    ? root.previewTileBgHover
                                     : (simTileMouse.containsMouse
-                                        ? Theme.currentTheme.colors.subtleFillColorTertiary
-                                        : Theme.currentTheme.colors.subtleFillColorSecondary))
+                                        ? root.previewTileBgHover
+                                        : root.previewTileBg))
                             border.width: isDropTarget ? 2 : 1
                             border.color: isDropTarget
                                 ? Theme.currentTheme.colors.primaryColor
                                 : (broken
                                     ? Theme.currentTheme.colors.systemCriticalColor
-                                    : Theme.currentTheme.colors.cardBorderColor)
+                                    : root.previewTileBorder)
                             scale: isDropTarget ? 1.04 : 1.0
 
                             Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
@@ -355,7 +365,7 @@ Column {
                                         size: 22
                                         color: broken
                                             ? Theme.currentTheme.colors.systemCriticalColor
-                                            : Theme.currentTheme.colors.textColor
+                                            : root.previewTileText
                                     }
                                 }
 
@@ -366,7 +376,7 @@ Column {
                                     typography: Typography.Caption
                                     color: broken
                                         ? Theme.currentTheme.colors.systemCriticalColor
-                                        : Theme.currentTheme.colors.textColor
+                                        : root.previewTileText
                                     text: modelData.label
                                 }
                             }
@@ -443,8 +453,7 @@ Column {
                     visible: simDropArea.containsDrag
                     anchors.fill: parent
                     radius: 14
-                    color: Theme.currentTheme.colors.subtleFillColorSecondary
-                    opacity: 0.92
+                    color: root.previewDropBg
 
                     Column {
                         anchors.centerIn: parent
@@ -516,12 +525,12 @@ Column {
                 height: simCanvas.tileSize
                 radius: 12
                 z: 20
-                color: Theme.currentTheme.colors.cardBackgroundColor
+                color: root.previewTileBgHover
                 border.width: 2
                 border.color: root.overRemoveZone
                     ? Theme.currentTheme.colors.systemCriticalColor
                     : Theme.currentTheme.colors.primaryColor
-                opacity: 0.92
+                opacity: 0.94
                 scale: 1.05
 
                 Column {
@@ -546,6 +555,7 @@ Column {
                             visible: root.dragItemIconUrl === ""
                             icon: root.dragItemFallbackIcon
                             size: 22
+                            color: root.previewTileText
                         }
                     }
 
@@ -554,6 +564,7 @@ Column {
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideRight
                         typography: Typography.Caption
+                        color: root.previewTileText
                         text: root.dragItemLabel
                     }
                 }
@@ -582,9 +593,9 @@ Column {
                     width: 52
                     height: 52
                     radius: 12
-                    color: Theme.currentTheme.colors.subtleFillColorSecondary
+                    color: root.previewTileBg
                     border.width: 1
-                    border.color: Theme.currentTheme.colors.cardBorderColor
+                    border.color: root.previewTileBorder
 
                     Image {
                         anchors.centerIn: parent
