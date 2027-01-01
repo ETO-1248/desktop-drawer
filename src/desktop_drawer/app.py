@@ -1,4 +1,4 @@
-"""DeskDrawer 应用入口：右侧抽屉主窗口 + 总控设置窗口 + 系统托盘。"""
+"""DeskDrawer 应用入口：右侧抽屉主窗口 + 总控设置窗口 + 系统托盘（支持教学安全模式）。"""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import ctypes
 from pathlib import Path
 import sys
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from desktop_drawer.contracts.storage import StorageRoots
@@ -16,6 +17,13 @@ from desktop_drawer.utils.assets import (
     register_bundled_fonts,
 )
 from desktop_drawer.utils.logging_ctl import configure_logging
+from desktop_drawer.utils.safe_mode import (
+    apply_safe_mode,
+    handle_fatal_error,
+    is_safe_mode_active,
+    read_safe_mode_setting,
+    reset_safe_restart_history,
+)
 from desktop_drawer.window.drawer_window import DrawerUiController, DrawerWindow
 from desktop_drawer.window.settings_dialog import SettingsDialog
 from desktop_drawer.window.tray import TrayIcon
@@ -34,48 +42,69 @@ def _set_windows_app_id() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    _set_windows_app_id()
-    app = QApplication(sys.argv if argv is None else argv)
-    app.setApplicationName("DeskDrawer")
-    app.setApplicationDisplayName("DeskDrawer")
-    app.setOrganizationName("DeskDrawer")
-    app.setQuitOnLastWindowClosed(False)
-
-    app_icon = load_app_icon()
-    if not app_icon.isNull():
-        app.setWindowIcon(app_icon)
-
-    loaded_fonts = register_bundled_fonts()
-
+    raw_argv = list(sys.argv if argv is None else argv)
     repo_root = Path(__file__).resolve().parents[2]
     roots = StorageRoots(
         data_root=repo_root / "data",
         cache_root=repo_root / ".cache",
         logs_root=repo_root / "logs",
     )
-    host = HostManager(roots)
-    saved_settings = host.load_settings()
-    configure_logging(
-        roots.logs_root,
-        disabled=bool(saved_settings.get("disable_logs", False)),
-    )
-    apply_app_font(
-        app,
-        locale=str(saved_settings.get("language", "zh_CN")),
-        user_font=str(saved_settings.get("app_font", "")),
-        loaded_families=loaded_fonts,
-    )
 
-    controller = DrawerUiController(host, app=app, loaded_fonts=loaded_fonts)
-    window = DrawerWindow(controller)
-    settings = SettingsDialog(controller)
-    tray = TrayIcon(controller, app, qml_engine=settings.qml_engine, parent=app)
-    controller.settingsRequested.connect(settings.show_for)
-    app.aboutToQuit.connect(window.release)
-    app.aboutToQuit.connect(settings.release)
-    app.aboutToQuit.connect(controller.dispose)
-    app.aboutToQuit.connect(tray.hide)
-    return app.exec()
+    # 在创建窗口前尽早启用安全模式，确保启动期异常也能静默重启或安全退出
+    safe_mode_enabled = ("--safe-mode" in raw_argv) or read_safe_mode_setting(roots.data_root)
+    if safe_mode_enabled:
+        apply_safe_mode(True, cache_root=roots.cache_root)
+
+    try:
+        _set_windows_app_id()
+        app = QApplication(raw_argv)
+        app.setApplicationName("DeskDrawer")
+        app.setApplicationDisplayName("DeskDrawer")
+        app.setOrganizationName("DeskDrawer")
+        app.setQuitOnLastWindowClosed(False)
+
+        app_icon = load_app_icon()
+        if not app_icon.isNull():
+            app.setWindowIcon(app_icon)
+
+        loaded_fonts = register_bundled_fonts()
+
+        host = HostManager(roots)
+        saved_settings = host.load_settings()
+        if bool(saved_settings.get("safe_mode", False)) or safe_mode_enabled:
+            apply_safe_mode(True, cache_root=roots.cache_root)
+
+        configure_logging(
+            roots.logs_root,
+            disabled=bool(saved_settings.get("disable_logs", False)),
+        )
+        apply_app_font(
+            app,
+            locale=str(saved_settings.get("language", "zh_CN")),
+            user_font=str(saved_settings.get("app_font", "")),
+            loaded_families=loaded_fonts,
+        )
+
+        controller = DrawerUiController(host, app=app, loaded_fonts=loaded_fonts)
+        window = DrawerWindow(controller)
+        settings = SettingsDialog(controller)
+        tray = TrayIcon(controller, app, qml_engine=settings.qml_engine, parent=app)
+        controller.settingsRequested.connect(settings.show_for)
+        app.aboutToQuit.connect(window.release)
+        app.aboutToQuit.connect(settings.release)
+        app.aboutToQuit.connect(controller.dispose)
+        app.aboutToQuit.connect(tray.hide)
+
+        # 平稳运行 50 秒后重置短时崩溃重启计数
+        QTimer.singleShot(50_000, reset_safe_restart_history)
+        return app.exec()
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException as exc:
+        if is_safe_mode_active():
+            handle_fatal_error(exc, state_file=roots.cache_root / "safe_mode_state.json")
+            return 0
+        raise
 
 
 if __name__ == "__main__":

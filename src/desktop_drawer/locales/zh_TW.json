@@ -97,6 +97,8 @@
   "settings.general.systemSection": "系統與啟動",
   "settings.general.autoStart": "開機自動啟動",
   "settings.general.autoStartDesc": "登入 Windows 時自動於背景啟動 DeskDrawer",
+  "settings.general.safeMode": "安全模式",
+  "settings.general.safeModeDesc": "屏蔽所有影響正常使用的錯誤視窗，異常時靜默重啟；若重啟失敗則直接結束程序",
   "settings.general.logsSection": "日誌與診斷",
   "settings.general.disableLogs": "停用日誌",
   "settings.general.disableLogsDesc": "開啟後不再產生日誌檔",

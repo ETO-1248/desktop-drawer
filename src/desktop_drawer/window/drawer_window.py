@@ -37,6 +37,7 @@ from desktop_drawer.utils.assets import (
 from desktop_drawer.utils.autostart import is_autostart_enabled, set_autostart_enabled
 from desktop_drawer.utils.i18n import LocaleManager
 from desktop_drawer.utils.logging_ctl import configure_logging, delete_logs
+from desktop_drawer.utils.safe_mode import apply_safe_mode
 from desktop_drawer.utils.ntp_sync import (
     DEFAULT_NTP_SERVER,
     DEFAULT_TZ_OFFSET,
@@ -164,6 +165,7 @@ class DrawerUiController(QObject):
         # 系统与日志
         self._auto_start = is_autostart_enabled()
         self._disable_logs = False
+        self._safe_mode = False
 
         self._layout_tombstones: dict[str, TombstoneEntry] = {}
         self._loaded_size_overrides: dict[str, int] = {}
@@ -354,6 +356,11 @@ class DrawerUiController(QObject):
 
     disableLogs = Property(bool, _get_disable_logs, notify=systemSettingsChanged)
 
+    def _get_safe_mode(self) -> bool:
+        return self._safe_mode
+
+    safeMode = Property(bool, _get_safe_mode, notify=systemSettingsChanged)
+
     def _get_dirty(self) -> bool:
         return self._dirty
 
@@ -488,6 +495,7 @@ class DrawerUiController(QObject):
                 "ntp_tz_offset": self._ntp_tz_offset,
                 "auto_start": self._auto_start,
                 "disable_logs": self._disable_logs,
+                "safe_mode": self._safe_mode,
             },
             "layout": {
                 "slot_order": [card["id"] for card in self._cards],
@@ -550,6 +558,11 @@ class DrawerUiController(QObject):
         else:
             self._auto_start = is_autostart_enabled()
         self._disable_logs = bool(settings.get("disable_logs", False))
+        self._safe_mode = bool(settings.get("safe_mode", False))
+        apply_safe_mode(
+            self._safe_mode,
+            cache_root=self._host.roots.cache_root if self._host is not None else None,
+        )
         self._apply_effective_font()
         self._update_ntp_timer()
 
@@ -916,6 +929,19 @@ class DrawerUiController(QObject):
         self.systemSettingsChanged.emit()
         self._refresh_dirty()
 
+    @Slot(bool)
+    def setSafeMode(self, enabled: bool) -> None:
+        value = bool(enabled)
+        if value == self._safe_mode:
+            return
+        self._safe_mode = value
+        apply_safe_mode(
+            self._safe_mode,
+            cache_root=self._host.roots.cache_root if self._host is not None else None,
+        )
+        self.systemSettingsChanged.emit()
+        self._refresh_dirty()
+
     @Slot(result=int)
     def deleteLogs(self) -> int:
         """立即清理 logs 目录下的所有日志文件。"""
@@ -978,6 +1004,7 @@ class DrawerUiController(QObject):
             settings["ntp_tz_offset"] = self._ntp_tz_offset
             settings["auto_start"] = self._auto_start
             settings["disable_logs"] = self._disable_logs
+            settings["safe_mode"] = self._safe_mode
             settings_result = self._host.save_settings(settings)
             if not settings_result.ok:
                 logger.error("settings.json 保存失败: %s", settings_result.message)
@@ -985,6 +1012,7 @@ class DrawerUiController(QObject):
             self._host_settings = settings
             set_autostart_enabled(self._auto_start)
             configure_logging(self._host.roots.logs_root, disabled=self._disable_logs)
+            apply_safe_mode(self._safe_mode, cache_root=self._host.roots.cache_root)
             for cid, container in self._containers.items():
                 draft = container.collect_settings_draft()
                 if draft is None:

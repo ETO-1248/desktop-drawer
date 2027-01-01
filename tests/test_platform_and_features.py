@@ -327,6 +327,75 @@ class FourLocaleParityTest(unittest.TestCase):
         self.assertIn("cardHeightChanged = Signal(str, int)", drawer_py)
         self.assertIn("cardBehaviorChanged = Signal(str, str, \"QVariant\")", drawer_py)
 
+    def test_safe_mode_silent_restart_crash_loop_and_exit_fallback(self) -> None:
+        import json
+        import os
+        import subprocess
+        from desktop_drawer.utils.safe_mode import (
+            apply_safe_mode,
+            attempt_silent_restart,
+            handle_fatal_error,
+            is_safe_mode_active,
+            read_safe_mode_setting,
+            reset_safe_restart_history,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state_file = root / "safe_mode_state.json"
+            self.assertFalse(read_safe_mode_setting(root))
+            (root / "settings.json").write_text(json.dumps({"safe_mode": True}), encoding="utf-8")
+            self.assertTrue(read_safe_mode_setting(root))
+
+            reset_safe_restart_history(state_file)
+            spawned: list[tuple[list[str], dict]] = []
+
+            class _DummyProc:
+                def poll(self):
+                    return None
+
+            def _fake_popen(cmd, **kwargs):
+                spawned.append((cmd, kwargs))
+                return _DummyProc()
+
+            # 允许短时最多 2 次静默重启，第 3 次触发防循环保护返回 False
+            self.assertTrue(
+                attempt_silent_restart(state_file=state_file, max_restarts=2, window_sec=60.0, now=1000.0, spawner=_fake_popen)
+            )
+            self.assertTrue(
+                attempt_silent_restart(state_file=state_file, max_restarts=2, window_sec=60.0, now=1005.0, spawner=_fake_popen)
+            )
+            self.assertFalse(
+                attempt_silent_restart(state_file=state_file, max_restarts=2, window_sec=60.0, now=1010.0, spawner=_fake_popen)
+            )
+            self.assertEqual(len(spawned), 2)
+            self.assertEqual(spawned[0][1]["stdout"], subprocess.DEVNULL)
+            self.assertEqual(spawned[0][1]["stderr"], subprocess.DEVNULL)
+
+            # 超过时间窗口后恢复重启额度；若拉起失败也应静默结束进程
+            exited: list[int] = []
+
+            def _failing_popen(_cmd, **_kwargs):
+                raise OSError("spawn failed")
+
+            apply_safe_mode(True, cache_root=root)
+            self.assertTrue(is_safe_mode_active())
+            handle_fatal_error(
+                RuntimeError("boom"),
+                state_file=state_file,
+                exit_fn=lambda code: exited.append(code),
+                spawner=_failing_popen,
+            )
+            self.assertEqual(exited, [0])
+
+            apply_safe_mode(False)
+            self.assertFalse(is_safe_mode_active())
+            os.environ.pop("DESKDRAWER_SAFE_RESTARTS", None)
+
+        general_qml = (_SRC_ROOT / "window" / "qml" / "settings_pages" / "GeneralPage.qml").read_text(encoding="utf-8")
+        self.assertIn("ctrl.safeMode", general_qml)
+        self.assertIn("ctrl.setSafeMode(checked)", general_qml)
+
 
 if __name__ == "__main__":
     unittest.main()

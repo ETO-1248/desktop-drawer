@@ -155,6 +155,20 @@ FluentPage {
                 onToggled: ctrl.setAutoStart(checked)
             }
         }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_shield_checkmark_20_regular"
+            title: ctrl.strings["settings.general.safeMode"] || "Safe mode"
+            description: ctrl.strings["settings.general.safeModeDesc"] || ""
+
+            Switch {
+                checked: ctrl.safeMode
+                checkedText: ""
+                uncheckedText: ""
+                onToggled: ctrl.setSafeMode(checked)
+            }
+        }
     }
 
     // 分组 3：日志与诊断
