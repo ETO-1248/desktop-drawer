@@ -36,10 +36,10 @@ Item {
     property real liveHeight: cardHeight
     property bool resizingHeight: false
 
-    // 供主窗口动态裁剪窗口/输入区域：展开时取卡片实体与阴影，收起时只取右边缘标签。
+    // 供主窗口动态裁剪窗口/输入区域：展开时取卡片实体，收起时只取右边缘标签。
     readonly property rect shapeRect: (folded && expandedLayer.opacity <= 0.02)
-        ? Qt.rect(width - tab.width - 6, (height - tab.height) / 2 - 3, tab.width + 8, tab.height + 8)
-        : Qt.rect(-4, -2, width + 8, height + 10)
+        ? Qt.rect(width - tab.width - 2, (height - tab.height) / 2 - 2, tab.width + 4, tab.height + 4)
+        : Qt.rect(-2, -2, width + 4, height + 4)
 
     signal foldRequested()
     signal unfoldRequested()
@@ -149,29 +149,6 @@ Item {
         Behavior on x {
             enabled: !swipeHandler.active
             NumberAnimation { duration: 280; easing.type: Easing.OutQuart }
-        }
-
-        // ---------- 双层柔和投影（无外部着色器依赖） ----------
-        Rectangle {
-            id: cardAmbientShadow
-            x: -2
-            y: 6
-            width: root.width + 4
-            height: root.height + 2
-            radius: (root.colors ? root.colors.cardRadius : 20) + 3
-            color: root.colors ? root.colors.shadowAmbient : "#0C0F172A"
-            z: 0
-        }
-
-        Rectangle {
-            id: cardShadow
-            x: 0
-            y: 3
-            width: root.width
-            height: root.height
-            radius: (root.colors ? root.colors.cardRadius : 20) + 1
-            color: root.colors ? root.colors.shadowColor : "#180F172A"
-            z: 0
         }
 
         // ---------- 主卡片表面与内高光描边 ----------
@@ -418,15 +395,6 @@ Item {
 
         Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
         Behavior on anchors.rightMargin { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-        Rectangle {
-            x: 0
-            y: 2
-            width: parent.width
-            height: parent.height
-            radius: 13
-            color: root.colors ? root.colors.shadowColor : "#180F172A"
-        }
 
         Rectangle {
             id: tabSurface

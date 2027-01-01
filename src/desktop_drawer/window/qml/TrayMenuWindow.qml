@@ -1,9 +1,10 @@
 import QtQuick
 import QtQuick.Layouts
-import RinUI
+import QtQuick.Window as QtWin
+import RinUI as Rin
 
-// 纯无边框 RinUI Fluent 托盘右键悬浮菜单（通过 QQmlComponent 直接创建，绝不挂载 Win32 窗口标题栏/三键）
-Window {
+// 纯无边框 RinUI Fluent 托盘右键悬浮菜单（显式使用 QtWin.Window，避免被 RinUI.Window 注入标题栏与三键）
+QtWin.Window {
     id: win
     objectName: "trayMenuWindow"
 
@@ -11,7 +12,7 @@ Window {
     color: "transparent"
     visible: false
 
-    readonly property int shadowPad: 16
+    readonly property int shadowPad: 12
     readonly property int cardWidth: Math.max(164, menuContent.implicitWidth + 12)
     readonly property int cardHeight: menuContent.implicitHeight + 12
 
@@ -20,7 +21,7 @@ Window {
 
     function syncMenuFont() {
         if (ctrl && ctrl.effectiveAppFont)
-            Utils.fontFamily = ctrl.effectiveAppFont
+            Rin.Utils.fontFamily = ctrl.effectiveAppFont
     }
 
     Component.onCompleted: syncMenuFont()
@@ -82,19 +83,19 @@ Window {
             }
         }
 
-        // 独立背景层承载阴影，避免模糊内部文字与图标
+        // 独立背景层（RinUI Fluent 圆角与配色）
         Rectangle {
             id: bgCard
             anchors.fill: parent
-            radius: Theme.currentTheme.appearance.windowRadius
-            color: Theme.currentTheme.colors.backgroundAcrylicColor
+            radius: Rin.Theme.currentTheme.appearance.windowRadius
+            color: Rin.Theme.currentTheme.colors.backgroundAcrylicColor
             border.width: 1
             border.color: ctrl.darkTheme
-                ? Qt.rgba(1, 1, 1, 0.09)
-                : Theme.currentTheme.colors.flyoutBorderColor
+                ? Qt.rgba(1, 1, 1, 0.10)
+                : Rin.Theme.currentTheme.colors.flyoutBorderColor
 
             layer.enabled: true
-            layer.effect: Shadow {
+            layer.effect: Rin.Shadow {
                 style: "flyout"
                 source: bgCard
             }
@@ -111,11 +112,11 @@ Window {
                 Layout.fillWidth: true
                 implicitWidth: openRow.implicitWidth + 24
                 implicitHeight: 32
-                radius: Theme.currentTheme.appearance.buttonRadius
+                radius: Rin.Theme.currentTheme.appearance.buttonRadius
                 color: openMouse.pressed
-                    ? Theme.currentTheme.colors.subtleTertiaryColor
+                    ? Rin.Theme.currentTheme.colors.subtleTertiaryColor
                     : (openMouse.containsMouse
-                        ? Theme.currentTheme.colors.subtleSecondaryColor
+                        ? Rin.Theme.currentTheme.colors.subtleSecondaryColor
                         : "transparent")
 
                 Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutQuart } }
@@ -129,18 +130,18 @@ Window {
                     anchors.rightMargin: 12
                     spacing: 10
 
-                    IconWidget {
+                    Rin.IconWidget {
                         icon: "ic_fluent_settings_20_regular"
                         size: 15
-                        color: Theme.currentTheme.colors.textColor
+                        color: Rin.Theme.currentTheme.colors.textColor
                     }
 
-                    Text {
+                    Rin.Text {
                         Layout.fillWidth: true
-                        typography: Typography.Body
+                        typography: Rin.Typography.Body
                         wrapMode: Text.NoWrap
                         text: ctrl.strings["tray.openSettings"] || "打开设置"
-                        color: Theme.currentTheme.colors.textColor
+                        color: Rin.Theme.currentTheme.colors.textColor
                     }
                 }
 
@@ -164,7 +165,7 @@ Window {
                 Layout.topMargin: 2
                 Layout.bottomMargin: 2
                 implicitHeight: 1
-                color: Theme.currentTheme.colors.dividerBorderColor
+                color: Rin.Theme.currentTheme.colors.dividerBorderColor
             }
 
             // 菜单项 2：退出程序
@@ -172,11 +173,11 @@ Window {
                 Layout.fillWidth: true
                 implicitWidth: quitRow.implicitWidth + 24
                 implicitHeight: 32
-                radius: Theme.currentTheme.appearance.buttonRadius
+                radius: Rin.Theme.currentTheme.appearance.buttonRadius
                 color: quitMouse.pressed
-                    ? Theme.currentTheme.colors.subtleTertiaryColor
+                    ? Rin.Theme.currentTheme.colors.subtleTertiaryColor
                     : (quitMouse.containsMouse
-                        ? Theme.currentTheme.colors.subtleSecondaryColor
+                        ? Rin.Theme.currentTheme.colors.subtleSecondaryColor
                         : "transparent")
 
                 Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutQuart } }
@@ -190,18 +191,18 @@ Window {
                     anchors.rightMargin: 12
                     spacing: 10
 
-                    IconWidget {
+                    Rin.IconWidget {
                         icon: "ic_fluent_arrow_exit_20_regular"
                         size: 15
-                        color: Theme.currentTheme.colors.textColor
+                        color: Rin.Theme.currentTheme.colors.textColor
                     }
 
-                    Text {
+                    Rin.Text {
                         Layout.fillWidth: true
-                        typography: Typography.Body
+                        typography: Rin.Typography.Body
                         wrapMode: Text.NoWrap
                         text: ctrl.strings["tray.quit"] || "退出程序"
-                        color: Theme.currentTheme.colors.textColor
+                        color: Rin.Theme.currentTheme.colors.textColor
                     }
                 }
 
