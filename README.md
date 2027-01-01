@@ -4,7 +4,7 @@
 
 基于 **Python 3.11+ / PySide6 / RinUI**，采用**无外框、每卡独立抽屉**与全组件独立子包设计，支持单卡独立收起与行为控制、换序（`↑`/`↓`）、高度调整、独立大型设置窗口（总控）、单插件错误隔离与原子存盘。
 
-> **当前状态（`v0.1.0-beta.1`）**：Windows 桌面版主要功能已落地——右侧无框抽屉主窗口、**窗口层级驻留（`host/z_order.py`）与多屏/DPI 自适应贴边重算（`window/dpi_utils.py`）**、独立总控设置窗口、RinUI 托盘菜单、7 个官方组件（`clock` / `dday` / `news` / `schedule` / `banner` / `launcher` / `weather`）、**第三方插件完整加载链路**、**外部编辑器兜底打开与外部修改检测提示**、4 种语言（`zh_CN` / `zh_TW` / `en_US` / `ja_JP`）、主题与全局字体、NTP 校时、开机自启、日志控制、教学安全模式、关于页与更新检查、原子持久化与 Schema 迁移、Windows 打包脚本。**第三方插件管理（启用/禁用 UI）、墓碑清理 UI、热重载、权限沙箱、共享调度重构与 Linux/macOS 适配仍在规划中**。详见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)、[`docs/plugins.md`](./docs/plugins.md) 与 [`docs/handover-notes.md`](./docs/handover-notes.md)。
+> **当前状态（`v0.1.0-beta.1`）**：Windows 桌面版主要功能已落地——右侧无框抽屉主窗口、**窗口层级驻留（`host/z_order.py`）与多屏/DPI 自适应贴边重算（`window/dpi_utils.py`）**、独立总控设置窗口、RinUI 托盘菜单、7 个官方组件（`clock` / `dday` / `news` / `schedule` / `banner` / `launcher` / `weather`）、**第三方插件完整加载链路与独立「插件」管理页（文件夹 / `.zip` 自动校验安装、热挂载、卸载与墓碑清理）**、**外部编辑器兜底打开与外部修改检测提示**、4 种语言（`zh_CN` / `zh_TW` / `en_US` / `ja_JP`）、主题与全局字体、NTP 校时、开机自启、日志控制、教学安全模式、关于页与更新检查、原子持久化与 Schema 迁移、Windows 打包脚本。**插件热重载、权限沙箱、全模块统一调度重构与 Linux/macOS 适配仍在规划中**。详见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)、[`docs/plugins.md`](./docs/plugins.md) 与 [`docs/handover-notes.md`](./docs/handover-notes.md)。
 
 ## 平台支持
 
@@ -57,7 +57,8 @@ python -m venv ..\.venv
 - **无外框独立抽屉与窗口层级/多屏自适应**：不包裹外框底板或总标题栏，圆角卡片直接浮在桌面上；窗口透明无边框，并通过区域 mask 只让卡片与边缘标签接收鼠标，其余区域不拦截点击。整列抽屉可统一靠桌面顶部或底部（**默认靠底**）；通过 `host/z_order.py` 支持背景层驻留（默认 `background`）/ 普通 / 置顶三种模式，通过 `window/dpi_utils.py` 支持多显示器选择、拔屏自动回退主屏及 DPI/分辨率变化自动重算贴边。
 - **逐抽屉独立行为控制**：**每张卡片即一个独立抽屉**——右上角固定精简 `>` 按钮，点击或右滑仅将该卡片收起为原槽位的右边缘小标签（支持点击/左滑单独拉回），静止态保持极简，悬停显露换序（`↑`/`↓`）、行为设置（齿轮）与底边调高把手（最底部可见卡片的把手移到顶部居中）；**`auto_collapse`（默认关闭）、延迟时间、`allow_swipe`、滑动阈值与防误触死区均按单个抽屉 ID 独立配置**，托盘与总控保留“全部收起 / 全部展开”。
 - **集中式总控设置窗口**：通过系统托盘或卡片悬停齿轮调起独立设置窗口，基于 RinUI `FluentWindow` + 左侧导航，包含：
-  - **抽屉**：批量展开/收起、按可见/隐藏/自动收起筛选、逐抽屉进入详情页（模块设置 + 隐藏/折叠 + 外部编辑器打开该组件 `config.json` + 自动收起、延迟、滑动开关、阈值与死区）；
+  - **抽屉**：官方 7 个内置抽屉的批量展开/收起、按可见/隐藏/自动收起筛选、逐抽屉进入详情页（模块设置 + 隐藏/折叠 + 外部编辑器打开该组件 `config.json` + 自动收起、延迟、滑动开关、阈值与死区）；
+  - **插件**（与“抽屉”同级）：第三方插件专属管理与控制入口——支持从文件夹或 `.zip` 压缩包添加插件（自动防 Zip-Slip 校验、Manifest 与试挂载验证后原子落盘至 `Plugin/<id>/` 并立即热挂载）、打开 `Plugin/` 目录、卸载插件（保留 `data/plugins/` 用户配置）、清理失败/拒载墓碑记录；已安装的第三方插件会同步列在左侧“插件”子菜单下进行独立配置与行为控制；
   - **时间与校时**：本地时间 / NTP 时间来源、服务器、自动同步周期与时区偏移（只计算应用内偏移，**绝不修改操作系统时钟**）；
   - **通用**：界面语言、主题（auto/light/dark）、全局应用字体、列停靠方向、窗口层级、显示屏幕、开机自启、教学安全模式、日志开关与清理、外部编辑器打开 `settings.json` / `layout.json`；
   - **关于**：版本 / Commit / 运行环境信息、GitHub 仓库 / B站主页 / 问题反馈 / 开源许可证入口、可折叠的 MIT 许可证与第三方组件声明、手动与启动自动检查更新。
@@ -103,11 +104,13 @@ desktop-drawer/
 │   ├── settings.json          # 全局配置（语言、主题、字体、NTP、窗口层级、目标屏幕、自启、安全模式、更新等）
 │   ├── modules/<mod_id>/config.json     # 官方组件配置（7 个模块各一份；launcher/shortcuts/ 存放运行时快捷方式副本，不入 Git）
 │   └── plugins/<plugin_id>/config.json  # [运行时自动创建] 第三方插件隔离配置
-├── tests/                     # unittest 用例（7 个测试文件、55 项）
+├── tests/                     # unittest 用例（9 个测试文件、63 项）
 │   ├── test_clock_module.py
 │   ├── test_external_editor.py
 │   ├── test_official_modules.py
+│   ├── test_optimizations.py
 │   ├── test_platform_and_features.py
+│   ├── test_plugin_installer.py
 │   ├── test_schedule_and_weather.py
 │   ├── test_third_party_plugins.py
 │   └── test_z_order_and_dpi.py
@@ -117,11 +120,11 @@ desktop-drawer/
     ├── locales/               # 核心多语言词条（zh_CN / zh_TW / en_US / ja_JP）
     ├── contracts/             # [已落地] 插件契约（含 i18n 只读接口）与存储路径规则
     ├── persistence/           # [已落地] 原子读写与 Schema 迁移
-    ├── host/                  # [已落地] manager（双源扫描与持久化）、container（错误边界）、context（事件总线与隔离上下文）、z_order（窗口层级驻留）
-    ├── utils/                 # [已落地] i18n、assets、autostart、ntp_sync、logging_ctl、safe_mode、about_info、external_editor
+    ├── host/                  # [已落地] manager（双源扫描与持久化）、plugin_installer（文件夹/.zip 校验安装与卸载）、container（错误边界）、context（事件总线与隔离上下文）、z_order（窗口层级驻留）
+    ├── utils/                 # [已落地] i18n、assets、autostart、ntp_sync、logging_ctl、safe_mode、about_info、external_editor、throttler
     ├── window/                # [已落地] 无框抽屉外壳、dpi_utils（多屏/DPI 贴边重算）、系统托盘与独立总控设置窗口
     │   └── qml/               # UiTheme / CardShell / DemoCardContent（无模块内容时的兜底）/ DrawerWindow / SettingsWindow / TrayMenuWindow / MicroButton
-    │       ├── settings_pages/ # DrawersPage / DrawerDetailPage / GeneralPage / TimeSyncPage / AboutPage 及各模块包装页
+    │       ├── settings_pages/ # DrawersPage / PluginsPage / DrawerDetailPage / GeneralPage / TimeSyncPage / AboutPage 及各模块包装页
     │       └── DeskDrawerUI/   # 自定义 QML 控件（ScrollComboBox）
     └── modules/               # [已落地] 7 个官方子包
         ├── clock/             # 时间日期（含 formatter.py、lunar.py）
@@ -133,7 +136,7 @@ desktop-drawer/
         └── weather/           # 天气（model.py 内置多源解析、widget.py 桥接）
 ```
 
-> `.cache/` 与 `logs/` 是运行时产物（不入 Git）。第三方插件目录 `Plugin/` 与配置目录 `data/plugins/` 默认不存在，放入插件后由宿主自动识别/创建，详见 [`docs/plugins.md`](./docs/plugins.md)。
+> `.cache/` 与 `logs/` 是运行时产物（不入 Git）。`Plugin/` 默认随仓库存在；第三方配置目录 `data/plugins/` 在首次保存插件配置时由宿主自动创建，详见 [`docs/plugins.md`](./docs/plugins.md)。
 
 ## 文档导航
 

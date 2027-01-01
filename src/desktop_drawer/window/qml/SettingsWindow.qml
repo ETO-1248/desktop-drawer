@@ -32,40 +32,72 @@ FluentWindow {
     property string initialCardId: ""
     property string selectedCardId: ""
     readonly property url drawersPageUrl: Qt.resolvedUrl("settings_pages/DrawersPage.qml")
+    readonly property url pluginsPageUrl: Qt.resolvedUrl("settings_pages/PluginsPage.qml")
     readonly property url drawerDetailPageUrl: Qt.resolvedUrl("settings_pages/DrawerDetailPage.qml")
     readonly property url timeSyncPageUrl: Qt.resolvedUrl("settings_pages/TimeSyncPage.qml")
     readonly property url generalPageUrl: Qt.resolvedUrl("settings_pages/GeneralPage.qml")
     readonly property url aboutPageUrl: Qt.resolvedUrl("settings_pages/AboutPage.qml")
     property alias drawerModel: drawerModel
+    property var _pluginPageCache: ({})
 
-    // 仅追踪抽屉 ID 顺序，避免调整滑块/开关触发 cardsChanged 时重建左侧导航并意外折叠子菜单
-    readonly property string cardOrderKey: {
+    // 分别追踪官方抽屉与第三方插件 ID 顺序，避免调节滑块/开关时重建导航并折叠子菜单
+    readonly property string officialOrderKey: {
         const cards = ctrl.cards || []
         const ids = []
-        for (let i = 0; i < cards.length; ++i)
-            ids.push(cards[i].id)
+        for (let i = 0; i < cards.length; ++i) {
+            if (cards[i].source !== "third_party")
+                ids.push(cards[i].id)
+        }
+        return ids.join(",")
+    }
+
+    readonly property string pluginOrderKey: {
+        const cards = ctrl.cards || []
+        const ids = []
+        for (let i = 0; i < cards.length; ++i) {
+            if (cards[i].source === "third_party")
+                ids.push(cards[i].id)
+        }
         return ids.join(",")
     }
 
     defaultPage: drawersPageUrl
 
     navigationItems: {
-        const ids = cardOrderKey ? cardOrderKey.split(",") : []
+        const officialIds = officialOrderKey ? officialOrderKey.split(",") : []
         const drawerSubItems = []
-        for (let i = 0; i < ids.length; ++i) {
-            const cid = ids[i]
+        for (let i = 0; i < officialIds.length; ++i) {
+            const cid = officialIds[i]
             drawerSubItems.push({
                 title: cardTitle(cid),
                 page: drawerPageUrl(cid),
                 icon: moduleIconName(cid)
             })
         }
+
+        const pluginIds = pluginOrderKey ? pluginOrderKey.split(",") : []
+        const pluginSubItems = []
+        for (let j = 0; j < pluginIds.length; ++j) {
+            const pid = pluginIds[j]
+            pluginSubItems.push({
+                title: cardTitle(pid),
+                page: pluginPageComponent(pid),
+                icon: "ic_fluent_plug_connected_20_regular"
+            })
+        }
+
         return [
             {
                 title: ctrl.strings["settings.tab.drawers"] || "Drawers",
                 page: drawersPageUrl,
                 icon: "ic_fluent_panel_right_20_regular",
                 subItems: drawerSubItems
+            },
+            {
+                title: ctrl.strings["settings.tab.plugins"] || "Plugins",
+                page: pluginsPageUrl,
+                icon: "ic_fluent_puzzle_piece_20_regular",
+                subItems: pluginSubItems
             },
             {
                 title: ctrl.strings["settings.tab.time"] || "Time & Sync",
@@ -87,6 +119,17 @@ FluentWindow {
         ]
     }
 
+    function pluginPageComponent(cardId) {
+        if (_pluginPageCache[cardId])
+            return _pluginPageCache[cardId]
+        const safeId = String(cardId || "").replace(/[^A-Za-z0-9._-]/g, "")
+        const qmlCode = 'import QtQuick\nimport "settings_pages"\nComponent { objectName: "plugin_'
+            + safeId + '"; DrawerDetailPage { fixedCardId: "' + safeId + '" } }'
+        const comp = Qt.createQmlObject(qmlCode, win, "PluginPage_" + safeId)
+        _pluginPageCache[cardId] = comp
+        return comp
+    }
+
     function drawerPageUrl(cardId) {
         switch (cardId) {
         case "clock": return Qt.resolvedUrl("settings_pages/DrawerClockPage.qml")
@@ -96,7 +139,7 @@ FluentWindow {
         case "banner": return Qt.resolvedUrl("settings_pages/DrawerBannerPage.qml")
         case "news": return Qt.resolvedUrl("settings_pages/DrawerNewsPage.qml")
         case "launcher": return Qt.resolvedUrl("settings_pages/DrawerLauncherPage.qml")
-        default: return drawerDetailPageUrl
+        default: return pluginPageComponent(cardId)
         }
     }
 
@@ -109,7 +152,7 @@ FluentWindow {
         case "banner": return "ic_fluent_text_quote_20_regular"
         case "news": return "ic_fluent_news_20_regular"
         case "launcher": return "ic_fluent_apps_20_regular"
-        default: return "ic_fluent_grid_20_regular"
+        default: return "ic_fluent_plug_connected_20_regular"
         }
     }
 
@@ -121,7 +164,12 @@ FluentWindow {
     }
 
     function refreshRows() {
-        const cards = ctrl.cards || []
+        const allCards = ctrl.cards || []
+        const cards = []
+        for (let k = 0; k < allCards.length; ++k) {
+            if (allCards[k].source !== "third_party")
+                cards.push(allCards[k])
+        }
         let sameOrder = (drawerModel.count === cards.length)
         if (sameOrder) {
             for (let i = 0; i < cards.length; ++i) {
@@ -366,6 +414,15 @@ FluentWindow {
             if (!changedFiles || changedFiles.length === 0)
                 return
             win.promptExternalChanges(changedFiles, true, true)
+        }
+        function onPluginsChanged() { win.refreshRows() }
+        function onPluginOperationFinished(ok, message) {
+            win.showToast(
+                ok ? "success" : "warning",
+                message || (ok ? "Success" : "Failed"),
+                "",
+                2600
+            )
         }
     }
 

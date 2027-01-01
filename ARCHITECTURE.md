@@ -161,11 +161,13 @@ desktop-drawer/
 │   └── rinui-notes.md             # RinUI 用法速查与边界约定（活文档）
 ├── scripts/
 │   └── build_windows.ps1          # Windows PyInstaller onedir 打包脚本
-├── tests/                         # 仓库内 unittest 用例（7 个文件、55 项）
+├── tests/                         # 仓库内 unittest 用例（9 个文件、63 项）
 │   ├── test_clock_module.py
 │   ├── test_external_editor.py
 │   ├── test_official_modules.py
+│   ├── test_optimizations.py
 │   ├── test_platform_and_features.py
+│   ├── test_plugin_installer.py
 │   ├── test_schedule_and_weather.py
 │   ├── test_third_party_plugins.py
 │   └── test_z_order_and_dpi.py
@@ -183,6 +185,7 @@ desktop-drawer/
         │   └── storage.py         # slot_order、drawer_anchor、尺寸覆写、隔离路径与逐抽屉行为
         ├── host/
         │   ├── manager.py         # 子包扫描、Manifest 校验、墓碑、locales 注册与配置持久化
+        │   ├── plugin_installer.py# 第三方插件文件夹/.zip 安全解压、试挂载校验、原子安装与卸载
         │   ├── container.py       # QML-first 单插件错误边界与 DrawerView 容器
         │   ├── context.py         # HostContextImpl 与 EventBus（隔离配置/缓存、只读广播）
         │   └── z_order.py         # Windows 窗口层级管理（背景层驻留/普通/置顶与降级报告）
@@ -193,12 +196,14 @@ desktop-drawer/
         │   ├── about_info.py      # 版本 / Commit / 运行环境、许可证、第三方声明、更新检查
         │   ├── assets.py          # 内置字体与图标注册、系统字体枚举（带缓存）
         │   ├── autostart.py       # Windows Run 键自启（非 Windows 安全回退）
+        │   ├── external_editor.py # data/ 路径安全校验、外部编辑器打开与 SHA-256 外部修改检测
         │   ├── i18n.py            # 多语言加载、命名空间隔离、回退链与语言解析
-        │   ├── logging_ctl.py     # 日志启停、轮转与清理
+        │   ├── logging_ctl.py     # 日志启停、轮转、清理与 RinUI 0.5 噪声过滤
         │   ├── ntp_sync.py        # 纯 Python SNTP 偏移计算（不改系统时钟）
-        │   └── safe_mode.py       # 教学安全模式（消息过滤、弹窗抑制、限频静默重启）
+        │   ├── safe_mode.py       # 教学安全模式（消息过滤、弹窗抑制、限频静默重启）
+        │   └── throttler.py       # 防抖/节流调度器与息屏唤醒抖动守卫（WakeGuard）
         ├── window/
-        │   ├── drawer_window.py   # 抽屉主窗口与控制器（持久化、模块/插件挂载、多屏与层级联动等）
+        │   ├── drawer_window.py   # 抽屉主窗口与控制器（持久化、模块/插件挂载、安装/卸载、多屏与层级联动等）
         │   ├── dpi_utils.py       # 多屏枚举、目标屏幕回退与 DPI 变化贴边几何计算
         │   ├── settings_dialog.py # 独立总控窗口宿主（含切页/隐藏内存回收）
         │   ├── tray.py            # 系统托盘图标与菜单
@@ -213,6 +218,7 @@ desktop-drawer/
         │       ├── DeskDrawerUI/         # ScrollComboBox.qml、qmldir
         │       └── settings_pages/
         │           ├── DrawersPage.qml
+        │           ├── PluginsPage.qml   # 第三方插件管理页（文件夹/.zip 安装、列表、卸载、墓碑清理）
         │           ├── DrawerDetailPage.qml
         │           ├── DrawerClockPage.qml / DrawerDdayPage.qml / DrawerNewsPage.qml
         │           ├── DrawerSchedulePage.qml / DrawerBannerPage.qml
@@ -230,7 +236,7 @@ desktop-drawer/
             └── weather/           # __init__.py plugin.py model.py widget.py widget.qml settings.qml
 ```
 
-> 运行时生成的 `.cache/`（模块缓存、安全模式状态等）与 `logs/`（轮转日志）不入 Git。第三方插件目录 `Plugin/<plugin_id>/` 与配置目录 `data/plugins/<plugin_id>/` 默认不存在，放入插件后由宿主自动识别并在首次保存时创建配置。
+> 运行时生成的 `.cache/`（模块缓存、安全模式状态等）与 `logs/`（轮转日志）不入 Git。`Plugin/` 默认随仓库存在；第三方配置目录 `data/plugins/<plugin_id>/` 在首次保存插件配置时由宿主自动创建。
 
 ## 当前进度与后续规划
 
@@ -238,15 +244,16 @@ desktop-drawer/
 
 - 契约层、宿主内核、持久化与迁移、四语言 i18n、日志、NTP、开机自启、安全模式、更新检查、托盘、右侧抽屉主窗口与独立总控均已实现。
 - 7 个官方子包全部交付，各自包含内容视图、桥接对象、`settings.qml` 与四种语言词条。
-- **第三方插件可用链路已打通**：`Plugin/<id>/` 独立子包可被自动扫描、校验、挂载并注册为抽屉卡片（出现在右侧抽屉与总控列表/子导航），完整参与 `layout.json` 的排序/隐藏/高度/行为持久化与可选 `ConfigurablePlugin` 设置保存；扫描与挂载拒载墓碑自动合并落盘（与官方 ID 冲突时使用独立命名空间键避免污染官方组件），插件修复并挂载成功后自动清理对应旧墓碑；仓库附最小示例插件 `docs/examples/hello_counter/` 与开发指南 `docs/plugins.md`。
+- **第三方插件完整链路与独立「插件」管理 UI 已落地**：`SettingsWindow.qml` 将第三方插件从「抽屉」拆分至同级「插件」一级导航与子菜单；`host/plugin_installer.py` + `PluginsPage.qml` 支持从文件夹或 `.zip` 压缩包自动防 Zip-Slip 校验、Manifest 与 `PluginContainer` 试挂载验证后原子落盘至 `Plugin/<id>/` 并立即热挂载，支持卸载（保留 `data/plugins/<id>/config.json`）与失败/拒载墓碑清理；完整参与 `layout.json` 持久化与可选 `ConfigurablePlugin` 设置保存；仓库附最小示例插件 `docs/examples/hello_counter/` 与开发指南 `docs/plugins.md`。
 - **窗口层级与多屏/DPI 自适应已落地**：`host/z_order.py` 实现 Windows 背景层驻留（`background` / `normal` / `top` 期望模式与平台降级报告）；`window/dpi_utils.py` 实现多屏枚举、目标显示器选择、拔屏自动回退主屏与 DPI/分辨率/任务栏变化自动防抖重算贴边，均已接入总控「通用」页并持久化至 `settings.json`。
 - **外部编辑器兜底与 Windows 打包脚本已落地**：`utils/external_editor.py` 提供 `data/` 路径安全校验、外部编辑器打开与 SHA-256 外部修改检测；总控支持无草稿重载与有草稿二次确认覆盖；新增 `scripts/build_windows.ps1` 实现可重复的 PyInstaller `onedir` 构建。
-- 自动化验证：7 个测试文件、55 项单元测试全部通过；`ruff check src tests` 0 错误。
+- **性能与内存专项优化已落地**：无子进程 `.git/HEAD` 读取、`CardShell.qml` 隐藏卡片卸载与异步 `Loader`、`SettingsWindow.qml` 原地行刷新与内存回收、`utils/throttler.py`（`Throttler` + `WakeGuard`）、RinUI 0.5 控制台噪声过滤。
+- 自动化验证：9 个测试文件、63 项单元测试全部通过；`ruff check src tests` 0 错误。
 
 **待办（尚未实现）**
 
-1. **共享工具与统一调度**：`utils/time_utils.py`、`utils/throttler.py`、`utils/paths.py` 与统一调度；收敛各模块自持的 `QTimer`，避免息屏唤醒后扎堆刷新。
-2. **第三方插件管理与安全增强**：插件管理页面（启用/禁用、安装/卸载 UI）、墓碑清理 UI、热重载、插件签名与权限沙箱。
+1. **全模块统一调度重构**：将各模块自持的 `QTimer` 进一步收敛至统一的时钟/调度器，减少息屏唤醒后扎堆刷新。
+2. **第三方插件热重载与安全增强**：插件代码热重载、插件签名校验与权限沙箱。
 3. **跨平台适配**：Linux / macOS 尚未适配，需要为启动器、自启与窗口层级提供平台后端。
 4. **真机验收**：双屏热拔插、动态 DPI 缩放、全屏演示、`Win+D`、触屏防误触、单卡自动收起与标签拉出、断网/限流降级、语言热切换与回退、外部编辑冲突保护。
 

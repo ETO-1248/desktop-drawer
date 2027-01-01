@@ -32,6 +32,10 @@ from desktop_drawer.host.manager import (
     default_layout_dict,
     default_settings_dict,
 )
+from desktop_drawer.host.plugin_installer import (
+    uninstall_plugin,
+    validate_and_install_plugin,
+)
 from desktop_drawer.host.z_order import apply_qt_window_z_order, normalize_z_order_mode
 from desktop_drawer.window.dpi_utils import (
     compute_drawer_geometry,
@@ -162,6 +166,8 @@ class DrawerUiController(QObject):
     externalChangesDetected = Signal("QVariantList", bool)
     externalSaveConflict = Signal("QVariantList")
     configOpenFinished = Signal(bool, str)
+    pluginsChanged = Signal()
+    pluginOperationFinished = Signal(bool, str)
 
     # 后台 NTP / 更新线程回到 Qt 主线程的内部信号
     _ntpResultReady = Signal(object)
@@ -476,6 +482,47 @@ class DrawerUiController(QObject):
         return self._dirty
 
     dirty = Property(bool, _get_dirty, notify=dirtyChanged)
+
+    def _get_third_party_plugins(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = []
+        for card in self._cards:
+            if card.get("source") != PluginSource.THIRD_PARTY.value:
+                continue
+            cid = card["id"]
+            container = self._containers.get(cid)
+            manifest = container.manifest if container is not None else None
+            result.append(
+                {
+                    "id": cid,
+                    "name": manifest.name if manifest is not None else card.get("title", cid),
+                    "version": manifest.version if manifest is not None else "",
+                    "description": manifest.description if manifest is not None else "",
+                    "hasSettings": cid in self._settings_views,
+                    "hidden": bool(card.get("hidden", False)),
+                    "folded": bool(card.get("folded", False)),
+                    "autoCollapse": bool(card.get("autoCollapse", False)),
+                }
+            )
+        return result
+
+    thirdPartyPlugins = Property("QVariantList", _get_third_party_plugins, notify=pluginsChanged)
+
+    def _get_plugin_tombstones(self) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        for key, entry in sorted(self._layout_tombstones.items()):
+            if entry.source is not PluginSource.THIRD_PARTY:
+                continue
+            items.append(
+                {
+                    "key": key,
+                    "pluginId": entry.plugin_id,
+                    "reason": entry.reason.value,
+                    "detail": entry.detail,
+                }
+            )
+        return items
+
+    pluginTombstones = Property("QVariantList", _get_plugin_tombstones, notify=pluginsChanged)
 
     # ---------- 字体应用 ----------
     def _apply_effective_font(self) -> None:
@@ -1419,6 +1466,234 @@ class DrawerUiController(QObject):
                 if watched == path and self._disk_fingerprints.get(rel) is None:
                     self._disk_fingerprints[rel] = file_fingerprint(path)
         return ok, detail
+
+    # ---------- 第三方插件管理（安装 / 热挂载 / 卸载 / 清理墓碑） ----------
+    def _mount_single_third_party_plugin(self, plugin_id: str) -> bool:
+        """热挂载新安装或更新后的第三方插件并立即注册为抽屉卡片。"""
+        if self._host is None:
+            return False
+        # 若已挂载旧版本，先卸载并清理旧容器
+        old_container = self._containers.pop(plugin_id, None)
+        if old_container is not None:
+            old_container.dispose()
+        self._content_views.pop(plugin_id, None)
+        self._settings_views.pop(plugin_id, None)
+
+        scan = self._host.scan()
+        self._host.register_locales(self._i18n, scan)
+        discovered = next(
+            (
+                item
+                for item in scan.plugins
+                if item.manifest.id == plugin_id
+                and item.manifest.source is PluginSource.THIRD_PARTY
+            ),
+            None,
+        )
+        if discovered is None:
+            return False
+
+        ctx = HostContextImpl(
+            plugin_id=plugin_id,
+            source=PluginSource.THIRD_PARTY,
+            roots=self._host.roots,
+            locale_manager=self._i18n,
+            event_bus=self._event_bus,
+            now_provider=self.current_time,
+        )
+        container = PluginContainer(plugin=discovered.plugin, context=ctx)
+        content_view = container.mount_content()
+        if not isinstance(content_view, DrawerView):
+            container.dispose()
+            return False
+
+        self._containers[plugin_id] = container
+        self._content_views[plugin_id] = content_view
+        self._attach_bridge(content_view.bridge)
+
+        settings_view = container.create_settings_content()
+        if isinstance(settings_view, DrawerView):
+            self._settings_views[plugin_id] = settings_view
+            if settings_view.bridge is not content_view.bridge:
+                self._attach_bridge(settings_view.bridge)
+
+        raw_override = self._loaded_size_overrides.get(plugin_id)
+        min_h, target_h, max_h = container.effective_height_range(raw_override)
+        existing_card = self._find(plugin_id)
+        if existing_card is not None:
+            existing_card["title"] = discovered.manifest.name or plugin_id
+            existing_card["minHeight"] = min_h
+            existing_card["maxHeight"] = max_h
+            existing_card["height"] = target_h
+        else:
+            self._cards.append(
+                {
+                    "id": plugin_id,
+                    "title": discovered.manifest.name or plugin_id,
+                    "source": PluginSource.THIRD_PARTY.value,
+                    "height": target_h,
+                    "minHeight": min_h,
+                    "maxHeight": max_h,
+                    "folded": False,
+                    "hidden": False,
+                    **_default_behavior(),
+                }
+            )
+
+        # 清除该插件对应的旧墓碑
+        tomb_changed = False
+        for key, entry in list(self._layout_tombstones.items()):
+            if entry.source is PluginSource.THIRD_PARTY and entry.plugin_id == plugin_id:
+                self._layout_tombstones.pop(key, None)
+                tomb_changed = True
+        if tomb_changed:
+            try:
+                persisted = self._host.load_layout()
+                persisted.tombstones = dict(self._layout_tombstones)
+                self._host.save_layout(persisted, source=SaveSource.MIGRATION, immediate=True)
+            except Exception:
+                pass
+
+        self._capture_disk_fingerprints()
+        self._saved_snapshot = self._snapshot()
+        self._emit_cards()
+        self.pluginsChanged.emit()
+        return True
+
+    @Slot(str, result=bool)
+    def installPluginFromPath(self, path_str: str) -> bool:
+        """从本地文件夹或 .zip 压缩包校验、安装并热挂载第三方插件。"""
+        if self._host is None:
+            self.pluginOperationFinished.emit(False, "当前为纯内存演示模式，无法安装插件")
+            return False
+        clean = str(path_str or "").strip()
+        if not clean:
+            return False
+        official_ids = {card_id for card_id, *_rest in _DEFAULT_CARDS}
+        res = validate_and_install_plugin(
+            Path(clean),
+            plugin_dir=self._host.third_party_plugin_dir,
+            roots=self._host.roots,
+            official_ids=official_ids,
+        )
+        if not res.ok:
+            self.pluginOperationFinished.emit(False, res.message)
+            return False
+
+        mounted = self._mount_single_third_party_plugin(res.plugin_id)
+        if not mounted:
+            msg = f"插件已复制但热挂载失败，请重启 DeskDrawer 检查日志 ({res.plugin_id})"
+            self.pluginOperationFinished.emit(False, msg)
+            return False
+
+        self.pluginOperationFinished.emit(True, res.message)
+        return True
+
+    @Slot(result=bool)
+    def installPluginFromFolder(self) -> bool:
+        """弹出文件夹选择对话框安装第三方插件。"""
+        try:
+            from PySide6.QtWidgets import QFileDialog
+
+            chosen = QFileDialog.getExistingDirectory(
+                None,
+                self._i18n.tr("settings.plugins.pickFolderTitle"),
+                "",
+            )
+            if not chosen:
+                return False
+            return self.installPluginFromPath(chosen)
+        except Exception as exc:
+            self.pluginOperationFinished.emit(False, f"打开文件夹选择框失败: {exc}")
+            return False
+
+    @Slot(result=bool)
+    def installPluginFromArchive(self) -> bool:
+        """弹出文件选择对话框从 .zip 压缩包安装第三方插件。"""
+        try:
+            from PySide6.QtWidgets import QFileDialog
+
+            chosen, _ = QFileDialog.getOpenFileName(
+                None,
+                self._i18n.tr("settings.plugins.pickArchiveTitle"),
+                "",
+                "Plugin Archive (*.zip);;All Files (*.*)",
+            )
+            if not chosen:
+                return False
+            return self.installPluginFromPath(chosen)
+        except Exception as exc:
+            self.pluginOperationFinished.emit(False, f"打开压缩包选择框失败: {exc}")
+            return False
+
+    @Slot(str, result=bool)
+    def uninstallThirdPartyPlugin(self, plugin_id: str) -> bool:
+        """卸载第三方插件（停止容器、移除抽屉卡片、删除 Plugin/<id>/，保留 data/plugins 配置）。"""
+        if self._host is None:
+            return False
+        cid = str(plugin_id or "").strip()
+        official_ids = {card_id for card_id, *_rest in _DEFAULT_CARDS}
+        if not cid or cid in official_ids:
+            self.pluginOperationFinished.emit(False, "官方内置模块不可卸载")
+            return False
+
+        container = self._containers.pop(cid, None)
+        if container is not None:
+            container.dispose()
+        self._content_views.pop(cid, None)
+        self._settings_views.pop(cid, None)
+        self._cards = [card for card in self._cards if card["id"] != cid]
+
+        ok, msg = uninstall_plugin(
+            cid,
+            plugin_dir=self._host.third_party_plugin_dir,
+            roots=self._host.roots,
+        )
+        self._capture_disk_fingerprints()
+        self._saved_snapshot = self._snapshot()
+        self._emit_cards()
+        self.pluginsChanged.emit()
+        self.pluginOperationFinished.emit(ok, msg)
+        return ok
+
+    @Slot(str, result=bool)
+    def clearPluginTombstone(self, key: str) -> bool:
+        """清理指定的第三方插件墓碑记录并同步写回 layout.json。"""
+        entry = self._layout_tombstones.get(key)
+        if entry is None or entry.source is not PluginSource.THIRD_PARTY:
+            return False
+        self._layout_tombstones.pop(key, None)
+        if self._host is not None:
+            try:
+                persisted = self._host.load_layout()
+                persisted.tombstones = dict(self._layout_tombstones)
+                self._host.save_layout(persisted, source=SaveSource.SETTINGS_HUB, immediate=True)
+                self._disk_fingerprints["layout.json"] = file_fingerprint(self._host.layout_path)
+            except Exception as exc:
+                self.pluginOperationFinished.emit(False, f"清理墓碑失败: {exc}")
+                return False
+        self.pluginsChanged.emit()
+        self.pluginOperationFinished.emit(True, f"已清理墓碑记录: {entry.plugin_id}")
+        return True
+
+    @Slot(result=bool)
+    def openPluginDirectory(self) -> bool:
+        """在系统文件管理器中打开 Plugin/ 目录。"""
+        if self._host is None:
+            return False
+        try:
+            plugin_dir = self._host.third_party_plugin_dir
+            plugin_dir.mkdir(parents=True, exist_ok=True)
+            import os
+            import sys
+
+            if sys.platform == "win32" and hasattr(os, "startfile"):
+                os.startfile(str(plugin_dir))  # type: ignore[attr-defined]
+                return True
+            return bool(QDesktopServices.openUrl(QUrl.fromLocalFile(str(plugin_dir))))
+        except Exception as exc:
+            self.pluginOperationFinished.emit(False, f"打开插件目录失败: {exc}")
+            return False
 
     # ---------- 显式保存 / 放弃 ----------
     def _do_commit_save(self, *, force_overwrite: bool = False) -> bool:
