@@ -27,10 +27,11 @@ Item {
         anchors.bottomMargin: 12
 
         readonly property bool expandedForecast: root.showForecast && root.forecastList.length > 0 && height >= 134
-        readonly property real heroHeight: expandedForecast ? Math.max(66, height - 60) : height
-        readonly property int citySize: Math.max(11, Math.min(18, Math.round(heroHeight * 0.18)))
+        readonly property real heroHeight: expandedForecast ? Math.max(66, height - 68) : height
+        readonly property int citySize: Math.max(12, Math.min(20, Math.round(heroHeight * 0.19)))
         readonly property int tempSize: Math.max(20, Math.min(44, Math.round(heroHeight * 0.36)))
-        readonly property int condSize: Math.max(12, Math.min(22, Math.round(heroHeight * 0.20)))
+        readonly property int condSize: Math.max(13, Math.min(22, Math.round(heroHeight * 0.21)))
+        readonly property int detailSize: Math.max(12, Math.min(16, Math.round(heroHeight * 0.155)))
         readonly property int iconSize: Math.max(18, Math.min(36, Math.round(heroHeight * 0.32)))
 
         HoverHandler {
@@ -42,17 +43,20 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            spacing: weatherArea.expandedForecast ? 6 : Math.max(2, Math.round(weatherArea.heroHeight * 0.04))
+            spacing: weatherArea.expandedForecast ? 6 : Math.max(3, Math.round(weatherArea.heroHeight * 0.045))
 
-            // 顶部城市名
+            // 顶部城市名（明亮清晰）
             Text {
-                anchors.horizontalCenter: parent.horizontalCenter
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: root.bridge ? root.bridge.cityName : ""
-                color: root.inkMuted
+                color: root.ink
+                opacity: 0.94
                 font.family: ctrl.effectiveAppFont
                 font.pixelSize: weatherArea.citySize
-                font.weight: Font.Medium
-                font.letterSpacing: 0.4
+                font.weight: Font.DemiBold
+                font.letterSpacing: 0.5
             }
 
             // 中间：Fluent 天气图标 + 醒目温度 + 天气状况
@@ -80,23 +84,30 @@ Item {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.bridge ? root.bridge.conditionText : ""
-                    color: root.inkMuted
+                    color: root.ink
+                    opacity: 0.88
                     font.family: ctrl.effectiveAppFont
                     font.pixelSize: weatherArea.condSize
                     font.weight: Font.Medium
                 }
             }
 
-            // 高低温 / 体感 / 湿度行
+            // 底部高低温 / 体感 / 湿度行（强化字号与对比度）
             Text {
-                visible: root.showDetails && text !== "" && weatherArea.height >= 80
-                anchors.horizontalCenter: parent.horizontalCenter
+                visible: root.showDetails && text !== "" && weatherArea.height >= 76
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 11
                 text: root.bridge
-                    ? (weatherArea.height >= 112 ? root.bridge.detailLine : root.bridge.compactRangeLine)
+                    ? (weatherArea.height >= 106 ? root.bridge.detailLine : root.bridge.compactRangeLine)
                     : ""
-                color: root.inkSoft
+                color: root.ink
+                opacity: 0.88
                 font.family: ctrl.effectiveAppFont
-                font.pixelSize: 11
+                font.pixelSize: weatherArea.detailSize
+                font.weight: Font.Medium
             }
 
             // 拉高抽屉后自动显示未来 3 日预报
@@ -117,30 +128,33 @@ Item {
 
                     delegate: Column {
                         width: Math.floor((mainCol.width - 8) / Math.max(1, root.forecastList.length))
-                        spacing: 2
+                        spacing: 3
 
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: modelData.label
-                            color: root.inkSoft
+                            color: root.ink
+                            opacity: 0.84
                             font.family: ctrl.effectiveAppFont
-                            font.pixelSize: 10
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
                         }
 
                         Rin.IconWidget {
                             anchors.horizontalCenter: parent.horizontalCenter
                             icon: modelData.icon
-                            size: 15
+                            size: 17
                             color: modelData.accent
                         }
 
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: modelData.range
-                            color: root.inkMuted
+                            color: root.ink
+                            opacity: 0.94
                             font.family: ctrl.effectiveAppFont
-                            font.pixelSize: 10
-                            font.weight: Font.Medium
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
                         }
                     }
                 }
