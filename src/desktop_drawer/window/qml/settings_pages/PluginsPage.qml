@@ -38,30 +38,75 @@ FluentPage {
         }
     ]
 
-    // 1. 添加与安装插件卡片（文件夹 / .zip 压缩包自动校验安装 + 打开 Plugin/ 目录）
-    SettingCard {
+    // 1. 添加与安装插件卡片（上方标题说明，下方等宽三按钮：文件夹 / .zip 压缩包 / 打开 Plugin 目录）
+    Frame {
         Layout.fillWidth: true
-        icon.name: "ic_fluent_puzzle_piece_20_regular"
-        title: ctrl.strings["settings.plugins.installTitle"] || "Add third-party plugin"
-        description: ctrl.strings["settings.plugins.installDesc"] || "Choose a plugin folder or .zip archive; DeskDrawer validates the manifest and mounts it automatically."
+        padding: 16
 
-        Button {
-            highlighted: true
-            icon.name: "ic_fluent_folder_add_20_regular"
-            text: ctrl.strings["settings.plugins.fromFolder"] || "Folder"
-            onClicked: ctrl.installPluginFromFolder()
-        }
+        ColumnLayout {
+            width: parent.width
+            spacing: 14
 
-        Button {
-            icon.name: "ic_fluent_archive_20_regular"
-            text: ctrl.strings["settings.plugins.fromArchive"] || "Archive (.zip)"
-            onClicked: ctrl.installPluginFromArchive()
-        }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 14
 
-        Button {
-            icon.name: "ic_fluent_folder_open_20_regular"
-            text: ctrl.strings["settings.plugins.openDir"] || "Open Plugin/"
-            onClicked: ctrl.openPluginDirectory()
+                IconWidget {
+                    Layout.alignment: Qt.AlignVCenter
+                    icon: "ic_fluent_puzzle_piece_20_regular"
+                    size: 20
+                    color: Theme.currentTheme.colors.textColor
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    Text {
+                        Layout.fillWidth: true
+                        typography: Typography.BodyStrong
+                        text: ctrl.strings["settings.plugins.installTitle"] || "Add third-party plugin"
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        typography: Typography.Caption
+                        color: Theme.currentTheme.colors.textSecondaryColor
+                        wrapMode: Text.Wrap
+                        text: ctrl.strings["settings.plugins.installDesc"] || "Choose a plugin folder or .zip archive; DeskDrawer validates the manifest and mounts it automatically."
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Button {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    highlighted: true
+                    icon.name: "ic_fluent_folder_add_20_regular"
+                    text: ctrl.strings["settings.plugins.fromFolder"] || "Folder"
+                    onClicked: ctrl.installPluginFromFolder()
+                }
+
+                Button {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    icon.name: "ic_fluent_archive_20_regular"
+                    text: ctrl.strings["settings.plugins.fromArchive"] || "Archive (.zip)"
+                    onClicked: ctrl.installPluginFromArchive()
+                }
+
+                Button {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    icon.name: "ic_fluent_folder_open_20_regular"
+                    text: ctrl.strings["settings.plugins.openDir"] || "Open Plugin/"
+                    onClicked: ctrl.openPluginDirectory()
+                }
+            }
         }
     }
 
