@@ -1,7 +1,7 @@
 import QtQuick
 import RinUI as Rin
 
-// 官方启动器模块卡片视图（手机应用文件夹风格：原文件图标 + 桌面拖入固定 + 长按拖动排序/移除 + 单/双击打开）
+// 官方启动器模块卡片视图（手机应用文件夹风格：原文件图标 + 桌面拖入固定 + 按住拖动跨图标排序/移除 + 单/双击打开）
 Item {
     id: root
 
@@ -25,7 +25,10 @@ Item {
     readonly property string openTrigger: bridge ? bridge.openTrigger : "single"
     readonly property int rows: Math.max(1, Math.ceil(tileList.length / Math.max(1, cols)))
 
-    // 长按拖拽状态（手机文件夹式重排或拖出移除）
+    // 供 CardShell 读取：拖拽磁贴期间暂停卡片右滑收起手势
+    readonly property bool draggingActive: dragSourceIndex >= 0
+
+    // 拖拽状态（跨行跨图标重排或拖出移除）
     property int dragSourceIndex: -1
     property string dragItemId: ""
     property string dragItemLabel: ""
@@ -42,6 +45,18 @@ Item {
         return fallback
     }
 
+    function beginTileDrag(idx, data, tileObj, mouseX, mouseY) {
+        var pt = tileObj.mapToItem(launcherWrap, mouseX, mouseY)
+        dragSourceIndex = idx
+        dragItemId = data.id
+        dragItemLabel = data.label
+        dragItemIconUrl = data.iconUrl
+        dragItemFallbackIcon = data.fallbackIcon
+        dragGhostX = pt.x - tileObj.width / 2
+        dragGhostY = pt.y - tileObj.height / 2
+        updateDragTarget(pt.x, pt.y)
+    }
+
     function updateDragTarget(px, py) {
         // 拖出卡片范围或落在底部红色移除条即判定为移除
         if (px < -10 || px > launcherWrap.width + 10 || py < -10 || py > launcherWrap.height - 28) {
@@ -50,21 +65,21 @@ Item {
             return
         }
         overRemoveZone = false
-        var localX = px - launcherGrid.x
-        var localY = py - launcherGrid.y
+        var total = root.tileList.length
+        if (total <= 0) {
+            hoverTargetIndex = -1
+            return
+        }
+        // 使用 mapToItem 精确转换到 launcherGrid 坐标系，确保跨行跨图标命中准确
+        var gridPt = launcherWrap.mapToItem(launcherGrid, px, py)
         var stride = launcherWrap.tileSize + launcherWrap.gap
         if (stride <= 0) {
             hoverTargetIndex = -1
             return
         }
-        var c = Math.floor(localX / stride)
-        var r = Math.floor(localY / stride)
-        if (c >= 0 && c < root.cols && r >= 0) {
-            var idx = r * root.cols + c
-            hoverTargetIndex = (idx >= 0 && idx < root.tileList.length) ? idx : -1
-        } else {
-            hoverTargetIndex = -1
-        }
+        var c = Math.max(0, Math.min(root.cols - 1, Math.floor((gridPt.x + launcherWrap.gap * 0.5) / stride)))
+        var r = Math.max(0, Math.floor((gridPt.y + launcherWrap.gap * 0.5) / stride))
+        hoverTargetIndex = Math.max(0, Math.min(total - 1, r * root.cols + c))
     }
 
     function finishTileDrag() {
@@ -83,6 +98,13 @@ Item {
         } else if (dstIdx >= 0 && dstIdx !== srcIdx) {
             root.bridge.moveItemTo(srcIdx, dstIdx, true)
         }
+    }
+
+    function cancelTileDrag() {
+        dragSourceIndex = -1
+        dragItemId = ""
+        overRemoveZone = false
+        hoverTargetIndex = -1
     }
 
     Item {
@@ -209,26 +231,42 @@ Item {
                         id: tileMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        pressAndHoldInterval: 360
+                        preventStealing: true
+                        pressAndHoldInterval: 130
                         cursorShape: root.dragSourceIndex >= 0
                             ? Qt.ClosedHandCursor
                             : (broken ? Qt.ArrowCursor : Qt.PointingHandCursor)
 
+                        property real pressOriginX: 0
+                        property real pressOriginY: 0
+                        property bool blockNextClick: false
+
+                        onPressed: (mouse) => {
+                            pressOriginX = mouse.x
+                            pressOriginY = mouse.y
+                            blockNextClick = false
+                        }
+
                         onPressAndHold: (mouse) => {
-                            var pt = mapToItem(launcherWrap, mouse.x, mouse.y)
-                            root.dragSourceIndex = index
-                            root.dragItemId = modelData.id
-                            root.dragItemLabel = modelData.label
-                            root.dragItemIconUrl = modelData.iconUrl
-                            root.dragItemFallbackIcon = modelData.fallbackIcon
-                            root.dragGhostX = pt.x - tileItem.width / 2
-                            root.dragGhostY = pt.y - tileItem.height / 2
-                            root.updateDragTarget(pt.x, pt.y)
+                            if (root.dragSourceIndex < 0) {
+                                blockNextClick = true
+                                root.beginTileDrag(index, modelData, tileItem, mouse.x, mouse.y)
+                            }
                         }
 
                         onPositionChanged: (mouse) => {
+                            if (!pressed)
+                                return
+                            if (root.dragSourceIndex < 0) {
+                                var dx = mouse.x - pressOriginX
+                                var dy = mouse.y - pressOriginY
+                                if (dx * dx + dy * dy >= 64) {
+                                    blockNextClick = true
+                                    root.beginTileDrag(index, modelData, tileItem, mouse.x, mouse.y)
+                                }
+                            }
                             if (root.dragSourceIndex === index) {
-                                var pt = mapToItem(launcherWrap, mouse.x, mouse.y)
+                                var pt = tileItem.mapToItem(launcherWrap, mouse.x, mouse.y)
                                 root.dragGhostX = pt.x - tileItem.width / 2
                                 root.dragGhostY = pt.y - tileItem.height / 2
                                 root.updateDragTarget(pt.x, pt.y)
@@ -242,10 +280,14 @@ Item {
 
                         onCanceled: {
                             if (root.dragSourceIndex === index)
-                                root.finishTileDrag()
+                                root.cancelTileDrag()
                         }
 
                         onClicked: {
+                            if (blockNextClick) {
+                                blockNextClick = false
+                                return
+                            }
                             if (root.dragSourceIndex >= 0 || broken || !root.bridge)
                                 return
                             if (root.openTrigger === "single")
@@ -253,6 +295,10 @@ Item {
                         }
 
                         onDoubleClicked: {
+                            if (blockNextClick) {
+                                blockNextClick = false
+                                return
+                            }
                             if (root.dragSourceIndex >= 0 || broken || !root.bridge)
                                 return
                             if (root.openTrigger === "double")
@@ -263,7 +309,7 @@ Item {
             }
         }
 
-        // 长按拖动时的悬浮图标幽灵
+        // 拖动时的悬浮图标幽灵
         Rectangle {
             visible: root.dragSourceIndex >= 0
             x: root.dragGhostX
@@ -317,7 +363,7 @@ Item {
             }
         }
 
-        // 长按拖动底部红色移除区
+        // 拖动底部红色移除区
         Rectangle {
             visible: root.dragSourceIndex >= 0
             anchors.left: parent.left

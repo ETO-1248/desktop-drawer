@@ -3,14 +3,14 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import RinUI
 
-// 官方启动器模块总控设置片段（单/双击切换 + 可直接拖入图标与长按排序的启动器模拟器 + 图标修改与重命名）
+// 官方启动器模块总控设置片段（单/双击切换 + 启动器布局交互画布 + 图标修改与重命名）
 Column {
     id: root
 
     property var bridge: null
     spacing: 4
 
-    // 模拟器长按拖拽状态
+    // 布局画布拖拽状态（支持按住即拖、跨行跨图标排序、锁定外层页面滚动）
     property int dragSourceIndex: -1
     property string dragItemId: ""
     property string dragItemLabel: ""
@@ -21,13 +21,44 @@ Column {
     property bool overRemoveZone: false
     property int hoverTargetIndex: -1
 
+    // 拖拽期间临时锁定祖先 Flickable，防止上下移动图标时误触发页面滚动
+    property var lockedFlickables: []
+
     // 当前正在编辑弹窗中修改的磁贴下标
     property int editIndex: -1
+
+    Component.onDestruction: unlockAncestorFlickables()
 
     function t(key, fallback) {
         if (root.bridge && root.bridge.strings && root.bridge.strings[key] !== undefined)
             return root.bridge.strings[key]
         return fallback
+    }
+
+    function lockAncestorFlickables() {
+        unlockAncestorFlickables()
+        var saved = []
+        var cur = root.parent
+        while (cur) {
+            if (cur.hasOwnProperty("contentY") && cur.hasOwnProperty("interactive")) {
+                saved.push({ item: cur, prev: cur.interactive })
+                cur.interactive = false
+            }
+            cur = cur.parent
+        }
+        lockedFlickables = saved
+    }
+
+    function unlockAncestorFlickables() {
+        for (var i = 0; i < lockedFlickables.length; ++i) {
+            var rec = lockedFlickables[i]
+            if (rec && rec.item) {
+                try {
+                    rec.item.interactive = rec.prev
+                } catch (e) {}
+            }
+        }
+        lockedFlickables = []
     }
 
     function openEditDialog(idx) {
@@ -50,26 +81,46 @@ Column {
         return (editIndex < items.length) ? items[editIndex] : null
     }
 
+    function beginSimDrag(idx, data, tileObj, mouseX, mouseY) {
+        lockAncestorFlickables()
+        var pt = tileObj.mapToItem(simCanvas, mouseX, mouseY)
+        dragSourceIndex = idx
+        dragItemId = data.id
+        dragItemLabel = data.label
+        dragItemIconUrl = data.iconUrl
+        dragItemFallbackIcon = data.fallbackIcon
+        dragGhostX = pt.x - tileObj.width / 2
+        dragGhostY = pt.y - tileObj.height / 2
+        updateSimDragTarget(pt.x, pt.y)
+    }
+
     function updateSimDragTarget(px, py) {
-        if (px < -10 || px > simCanvas.width + 10 || py < -10 || py > simCanvas.height - 32) {
+        // 拖到底部红色移除条或拖出布局卡片外围即判定为移除
+        if (py > drawerPreviewCard.y + drawerPreviewCard.height + 2
+            || px < drawerPreviewCard.x - 18
+            || px > drawerPreviewCard.x + drawerPreviewCard.width + 18
+            || py < drawerPreviewCard.y - 18) {
             overRemoveZone = true
             hoverTargetIndex = -1
             return
         }
         overRemoveZone = false
-        var localX = px - simGrid.x
-        var localY = py - simGrid.y
+        var total = root.bridge ? root.bridge.itemCount : 0
+        if (total <= 0) {
+            hoverTargetIndex = -1
+            return
+        }
+        // 使用 mapToItem 直接映射到居中后的 simGrid 局部坐标系，确保跨行跨图标精准命中
+        var gridPt = simCanvas.mapToItem(simGrid, px, py)
         var cols = root.bridge ? root.bridge.columns : 4
         var stride = simCanvas.tileSize + simCanvas.gap
-        var c = Math.floor(localX / stride)
-        var r = Math.floor(localY / stride)
-        var total = root.bridge ? root.bridge.itemCount : 0
-        if (c >= 0 && c < cols && r >= 0) {
-            var idx = r * cols + c
-            hoverTargetIndex = (idx >= 0 && idx < total) ? idx : -1
-        } else {
+        if (stride <= 0) {
             hoverTargetIndex = -1
+            return
         }
+        var c = Math.max(0, Math.min(cols - 1, Math.floor((gridPt.x + simCanvas.gap * 0.5) / stride)))
+        var r = Math.max(0, Math.floor((gridPt.y + simCanvas.gap * 0.5) / stride))
+        hoverTargetIndex = Math.max(0, Math.min(total - 1, r * cols + c))
     }
 
     function finishSimDrag() {
@@ -81,6 +132,7 @@ Column {
         dragItemId = ""
         overRemoveZone = false
         hoverTargetIndex = -1
+        unlockAncestorFlickables()
         if (!root.bridge || srcIdx < 0)
             return
         if (rm && srcId !== "") {
@@ -88,6 +140,14 @@ Column {
         } else if (dstIdx >= 0 && dstIdx !== srcIdx) {
             root.bridge.moveItemTo(srcIdx, dstIdx, false)
         }
+    }
+
+    function cancelSimDrag() {
+        dragSourceIndex = -1
+        dragItemId = ""
+        overRemoveZone = false
+        hoverTargetIndex = -1
+        unlockAncestorFlickables()
     }
 
     Text {
@@ -138,7 +198,7 @@ Column {
         }
     }
 
-    // 交互式启动器抽屉模拟器（支持桌面拖入、长按排序/移除、单击图标编辑重命名与更换图标）
+    // 启动器布局交互画布（支持桌面拖入、按住即拖跨图标排序/移除、单击图标编辑重命名与更换图标）
     Item { width: 1; height: 8 }
 
     RowLayout {
@@ -151,7 +211,7 @@ Column {
 
             Text {
                 typography: Typography.BodyStrong
-                text: root.t("launcher.settings.simulatorTitle", "Interactive Launcher Preview")
+                text: root.t("launcher.settings.simulatorTitle", "Launcher layout")
             }
 
             Text {
@@ -159,7 +219,7 @@ Column {
                 color: Theme.currentTheme.colors.textSecondaryColor
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
-                text: root.t("launcher.settings.simulatorDesc", "Drag desktop files here to pin, long-press tiles to reorder or remove, click a tile to rename or change icon.")
+                text: root.t("launcher.settings.simulatorDesc", "Drag desktop files here to pin, hold and drag tiles across icons to reorder or remove, click a tile to rename or change icon.")
             }
         }
 
@@ -189,7 +249,7 @@ Column {
             implicitHeight: Math.max(210, rows * tileSize + Math.max(0, rows - 1) * gap + 56)
             height: implicitHeight
 
-            // 支持从 Windows 桌面/资源管理器直接拖入图标到模拟器
+            // 支持从 Windows 桌面/资源管理器直接拖入图标到启动器布局
             DropArea {
                 id: simDropArea
                 anchors.fill: parent
@@ -207,7 +267,7 @@ Column {
                 }
             }
 
-            // 模拟右侧桌面抽屉外观的容器卡片
+            // 模拟右侧桌面抽屉外观的布局卡片
             Rectangle {
                 id: drawerPreviewCard
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -255,7 +315,7 @@ Column {
                             color: broken
                                 ? Theme.currentTheme.colors.systemCriticalBackgroundColor
                                 : (isDropTarget
-                                    ? Theme.currentTheme.colors.subtleFillColorSecondary
+                                    ? Theme.currentTheme.colors.subtleFillColorTertiary
                                     : (simTileMouse.containsMouse
                                         ? Theme.currentTheme.colors.subtleFillColorTertiary
                                         : Theme.currentTheme.colors.subtleFillColorSecondary))
@@ -265,6 +325,9 @@ Column {
                                 : (broken
                                     ? Theme.currentTheme.colors.systemCriticalColor
                                     : Theme.currentTheme.colors.cardBorderColor)
+                            scale: isDropTarget ? 1.04 : 1.0
+
+                            Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
 
                             Column {
                                 anchors.centerIn: parent
@@ -312,24 +375,40 @@ Column {
                                 id: simTileMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                pressAndHoldInterval: 340
+                                preventStealing: true
+                                pressAndHoldInterval: 120
                                 cursorShape: root.dragSourceIndex >= 0 ? Qt.ClosedHandCursor : Qt.PointingHandCursor
 
+                                property real pressOriginX: 0
+                                property real pressOriginY: 0
+                                property bool blockNextClick: false
+
+                                onPressed: (mouse) => {
+                                    pressOriginX = mouse.x
+                                    pressOriginY = mouse.y
+                                    blockNextClick = false
+                                }
+
                                 onPressAndHold: (mouse) => {
-                                    var pt = mapToItem(simCanvas, mouse.x, mouse.y)
-                                    root.dragSourceIndex = index
-                                    root.dragItemId = modelData.id
-                                    root.dragItemLabel = modelData.label
-                                    root.dragItemIconUrl = modelData.iconUrl
-                                    root.dragItemFallbackIcon = modelData.fallbackIcon
-                                    root.dragGhostX = pt.x - simTile.width / 2
-                                    root.dragGhostY = pt.y - simTile.height / 2
-                                    root.updateSimDragTarget(pt.x, pt.y)
+                                    if (root.dragSourceIndex < 0) {
+                                        blockNextClick = true
+                                        root.beginSimDrag(index, modelData, simTile, mouse.x, mouse.y)
+                                    }
                                 }
 
                                 onPositionChanged: (mouse) => {
+                                    if (!pressed)
+                                        return
+                                    if (root.dragSourceIndex < 0) {
+                                        var dx = mouse.x - pressOriginX
+                                        var dy = mouse.y - pressOriginY
+                                        if (dx * dx + dy * dy >= 64) {
+                                            blockNextClick = true
+                                            root.beginSimDrag(index, modelData, simTile, mouse.x, mouse.y)
+                                        }
+                                    }
                                     if (root.dragSourceIndex === index) {
-                                        var pt = mapToItem(simCanvas, mouse.x, mouse.y)
+                                        var pt = simTile.mapToItem(simCanvas, mouse.x, mouse.y)
                                         root.dragGhostX = pt.x - simTile.width / 2
                                         root.dragGhostY = pt.y - simTile.height / 2
                                         root.updateSimDragTarget(pt.x, pt.y)
@@ -343,10 +422,14 @@ Column {
 
                                 onCanceled: {
                                     if (root.dragSourceIndex === index)
-                                        root.finishSimDrag()
+                                        root.cancelSimDrag()
                                 }
 
                                 onClicked: {
+                                    if (blockNextClick) {
+                                        blockNextClick = false
+                                        return
+                                    }
                                     if (root.dragSourceIndex < 0)
                                         root.openEditDialog(index)
                                 }
@@ -384,7 +467,7 @@ Column {
                 }
             }
 
-            // 模拟器底部提示 / 长按拖出移除区
+            // 布局底部提示 / 拖出移除区
             Rectangle {
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -419,12 +502,12 @@ Column {
                             : Theme.currentTheme.colors.textSecondaryColor
                         text: root.dragSourceIndex >= 0
                             ? root.t("launcher.dragToRemove", "Drop here to remove")
-                            : root.t("launcher.settings.simulatorHint", "Click any tile to rename or change icon · Long-press to drag")
+                            : root.t("launcher.settings.simulatorHint", "Click any tile to rename or change icon · Hold & drag to reorder")
                     }
                 }
             }
 
-            // 模拟器拖动悬浮幽灵
+            // 拖动悬浮幽灵
             Rectangle {
                 visible: root.dragSourceIndex >= 0
                 x: root.dragGhostX

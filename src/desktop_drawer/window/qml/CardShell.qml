@@ -107,13 +107,15 @@ Item {
         }
     }
 
+    readonly property bool moduleDragging: Boolean(moduleContentLoader.item && moduleContentLoader.item.draggingActive)
+
     // 卡片右滑收起：阈值 + 防误触死区均来自当前抽屉的行为配置；拖动中提供柔和跟手位移反馈。
     DragHandler {
         id: swipeHandler
         target: null
         xAxis.enabled: true
         yAxis.enabled: false
-        enabled: !root.folded && root.allowSwipe && !root.resizingHeight
+        enabled: !root.folded && root.allowSwipe && !root.resizingHeight && !root.moduleDragging
 
         property real lastDx: 0
         readonly property real visualOffset: (active && lastDx > root.touchDeadzone)
