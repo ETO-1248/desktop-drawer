@@ -9,7 +9,7 @@ DeskDrawer 采用**全组件独立子包 + QML-first** 架构。任何符合契�
 | **源码运行** | 仓库根目录下的 `Plugin/<plugin_id>/` |
 | **Windows 打包版** | `DeskDrawer.exe` 同级目录下的 `Plugin/<plugin_id>/` |
 
-> `Plugin/` 默认不存在时宿主会自动跳过；不要把第三方插件放进 `src/desktop_drawer/modules/`（该目录仅用于官方内置模块）。
+> `Plugin/` 目录已随仓库默认存在，打包版首次启动也会自动创建；请勿把第三方插件放进 `src/desktop_drawer/modules/`（该目录仅用于官方内置模块）。
 
 ## 2. 推荐目录结构
 

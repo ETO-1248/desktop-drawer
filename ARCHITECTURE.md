@@ -153,7 +153,7 @@ desktop-drawer/
 │   │   ├── launcher/config.json
 │   │   └── weather/config.json    # 天气主配置（数据源、位置、单位、刷新与显示开关）
 │   └── plugins/                   # [运行时自动创建] 第三方插件隔离配置（<plugin_id>/config.json）
-├── Plugin/                        # [可选，默认不存在] 第三方插件安装目录（每个插件为独立子包 <plugin_id>/plugin.py）
+├── Plugin/                        # 第三方插件安装目录（默认存在，每个插件为独立子包 <plugin_id>/plugin.py）
 ├── docs/
 │   ├── examples/hello_counter/    # 最小第三方插件示例（DrawerPlugin + ConfigurablePlugin）
 │   ├── plugins.md                 # 第三方插件开发与接入指南

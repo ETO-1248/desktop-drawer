@@ -77,7 +77,7 @@ desktop-drawer/
 │   ├── plugins.md             # 第三方插件开发与接入指南
 │   ├── handover-notes.md      # 落地与交接风险提醒
 │   └── rinui-notes.md         # RinUI 用法速查与边界约定（活文档）
-├── Plugin/                    # [可选，默认不存在] 第三方插件安装目录（每个插件为独立子包 <plugin_id>/plugin.py）
+├── Plugin/                    # 第三方插件安装目录（默认存在，每个插件为独立子包 <plugin_id>/plugin.py）
 ├── data/                      # 统一用户配置目录（随仓库附默认配置，运行时原子更新）
 │   ├── layout.json            # slot_order、尺寸覆写、逐抽屉独立行为与墓碑状态
 │   ├── settings.json          # 全局配置（语言、主题、字体、NTP、窗口层级、目标屏幕、自启、安全模式、更新等）

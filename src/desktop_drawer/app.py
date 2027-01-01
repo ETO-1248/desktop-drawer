@@ -70,6 +70,10 @@ def main(argv: list[str] | None = None) -> int:
         loaded_fonts = register_bundled_fonts()
 
         host = HostManager(roots)
+        try:
+            host.third_party_plugin_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
         saved_settings = host.load_settings()
         if bool(saved_settings.get("safe_mode", False)) or safe_mode_enabled:
             apply_safe_mode(True, cache_root=roots.cache_root)
