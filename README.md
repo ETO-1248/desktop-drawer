@@ -77,25 +77,28 @@ desktop-drawer/
 │   ├── plugins.md             # 第三方插件开发与接入指南
 │   ├── handover-notes.md      # 落地与交接风险提醒
 │   └── rinui-notes.md         # RinUI 用法速查与边界约定（活文档）
+├── Plugin/                    # [可选，默认不存在] 第三方插件安装目录（每个插件为独立子包 <plugin_id>/plugin.py）
 ├── data/                      # 统一用户配置目录（随仓库附默认配置，运行时原子更新）
 │   ├── layout.json            # slot_order、尺寸覆写、逐抽屉独立行为与墓碑状态
-│   ├── settings.json          # 全局配置（语言、主题、字体、NTP、自启、安全模式、更新等）
-│   └── modules/<mod_id>/config.json    # 官方组件配置（7 个模块各一份）
-├── tests/                     # unittest 用例
+│   ├── settings.json          # 全局配置（语言、主题、字体、NTP、窗口层级、目标屏幕、自启、安全模式、更新等）
+│   ├── modules/<mod_id>/config.json     # 官方组件配置（7 个模块各一份）
+│   └── plugins/<plugin_id>/config.json  # [运行时自动创建] 第三方插件隔离配置
+├── tests/                     # unittest 用例（53 项）
 │   ├── test_clock_module.py
 │   ├── test_official_modules.py
 │   ├── test_platform_and_features.py
 │   ├── test_schedule_and_weather.py
-│   └── test_third_party_plugins.py
+│   ├── test_third_party_plugins.py
+│   └── test_z_order_and_dpi.py
 └── src/desktop_drawer/
     ├── __init__.py / __main__.py / app.py   # 包信息、模块入口、应用装配入口
     ├── assets/                # HarmonyOS Sans 字体与 DR / GitHub 图标
     ├── locales/               # 核心多语言词条（zh_CN / zh_TW / en_US / ja_JP）
     ├── contracts/             # [已落地] 插件契约（含 i18n 只读接口）与存储路径规则
     ├── persistence/           # [已落地] 原子读写与 Schema 迁移
-    ├── host/                  # [已落地] manager（双源扫描与持久化）、container（错误边界）、context（事件总线与隔离上下文）
+    ├── host/                  # [已落地] manager（双源扫描与持久化）、container（错误边界）、context（事件总线与隔离上下文）、z_order（窗口层级驻留）
     ├── utils/                 # [已落地] i18n、assets、autostart、ntp_sync、logging_ctl、safe_mode、about_info
-    ├── window/                # [已落地] 无框抽屉外壳、系统托盘与独立总控设置窗口
+    ├── window/                # [已落地] 无框抽屉外壳、dpi_utils（多屏/DPI 贴边重算）、系统托盘与独立总控设置窗口
     │   └── qml/               # UiTheme / CardShell / DemoCardContent（无模块内容时的兜底）/ DrawerWindow / SettingsWindow / TrayMenuWindow / MicroButton
     │       ├── settings_pages/ # DrawersPage / DrawerDetailPage / GeneralPage / TimeSyncPage / AboutPage 及各模块包装页
     │       └── DeskDrawerUI/   # 自定义 QML 控件（ScrollComboBox）

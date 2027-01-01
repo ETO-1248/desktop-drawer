@@ -143,23 +143,29 @@ desktop-drawer/
 ├── pyproject.toml                 # 打包与依赖配置（锁定 PySide6 / RinUI 版本）
 ├── data/                          # 用户配置根目录（仓库内置默认配置，运行时原子更新）
 │   ├── layout.json                # 槽位排序、尺寸覆写、逐抽屉独立行为与墓碑状态
-│   ├── settings.json              # 全局配置（语言、主题、字体、校时、自启、安全模式、更新等）
-│   └── modules/                   # 官方内置模块用户配置
-│       ├── clock/config.json
-│       ├── dday/config.json
-│       ├── news/config.json
-│       ├── schedule/config.json
-│       ├── banner/config.json
-│       ├── launcher/config.json
-│       └── weather/config.json    # 天气主配置（数据源、位置、单位、刷新与显示开关）
+│   ├── settings.json              # 全局配置（语言、主题、字体、校时、窗口层级、目标屏幕、自启、安全模式等）
+│   ├── modules/                   # 官方内置模块用户配置
+│   │   ├── clock/config.json
+│   │   ├── dday/config.json
+│   │   ├── news/config.json
+│   │   ├── schedule/config.json
+│   │   ├── banner/config.json
+│   │   ├── launcher/config.json
+│   │   └── weather/config.json    # 天气主配置（数据源、位置、单位、刷新与显示开关）
+│   └── plugins/                   # [运行时自动创建] 第三方插件隔离配置（<plugin_id>/config.json）
+├── Plugin/                        # [可选，默认不存在] 第三方插件安装目录（每个插件为独立子包 <plugin_id>/plugin.py）
 ├── docs/
+│   ├── examples/hello_counter/    # 最小第三方插件示例（DrawerPlugin + ConfigurablePlugin）
+│   ├── plugins.md                 # 第三方插件开发与接入指南
 │   ├── handover-notes.md          # 落地与交接风险提醒
 │   └── rinui-notes.md             # RinUI 用法速查与边界约定（活文档）
-├── tests/                         # 仓库内 unittest 用例（42 项）
+├── tests/                         # 仓库内 unittest 用例（53 项）
 │   ├── test_clock_module.py
 │   ├── test_official_modules.py
 │   ├── test_platform_and_features.py
-│   └── test_schedule_and_weather.py
+│   ├── test_schedule_and_weather.py
+│   ├── test_third_party_plugins.py
+│   └── test_z_order_and_dpi.py
 └── src/
     └── desktop_drawer/
         ├── __init__.py
@@ -175,21 +181,23 @@ desktop-drawer/
         ├── host/
         │   ├── manager.py         # 子包扫描、Manifest 校验、墓碑、locales 注册与配置持久化
         │   ├── container.py       # QML-first 单插件错误边界与 DrawerView 容器
-        │   └── context.py         # HostContextImpl 与 EventBus（隔离配置/缓存、只读广播）
+        │   ├── context.py         # HostContextImpl 与 EventBus（隔离配置/缓存、只读广播）
+        │   └── z_order.py         # Windows 窗口层级管理（背景层驻留/普通/置顶与降级报告）
         ├── persistence/
         │   ├── atomic_store.py    # 防抖 + 临时文件 + fsync + 原子替换 + 冲突保护
         │   └── migrations.py      # 配置 schema 链式迁移（含旧 main_drawer -> 逐抽屉 ID）
         ├── utils/
         │   ├── about_info.py      # 版本 / Commit / 运行环境、许可证、第三方声明、更新检查
-        │   ├── assets.py          # 内置字体与图标注册、系统字体枚举
+        │   ├── assets.py          # 内置字体与图标注册、系统字体枚举（带缓存）
         │   ├── autostart.py       # Windows Run 键自启（非 Windows 安全回退）
         │   ├── i18n.py            # 多语言加载、命名空间隔离、回退链与语言解析
         │   ├── logging_ctl.py     # 日志启停、轮转与清理
         │   ├── ntp_sync.py        # 纯 Python SNTP 偏移计算（不改系统时钟）
         │   └── safe_mode.py       # 教学安全模式（消息过滤、弹窗抑制、限频静默重启）
         ├── window/
-        │   ├── drawer_window.py   # 抽屉主窗口与控制器（持久化、模块挂载、校时、更新等）
-        │   ├── settings_dialog.py # 独立总控窗口宿主
+        │   ├── drawer_window.py   # 抽屉主窗口与控制器（持久化、模块/插件挂载、多屏与层级联动等）
+        │   ├── dpi_utils.py       # 多屏枚举、目标屏幕回退与 DPI 变化贴边几何计算
+        │   ├── settings_dialog.py # 独立总控窗口宿主（含切页/隐藏内存回收）
         │   ├── tray.py            # 系统托盘图标与菜单
         │   └── qml/
         │       ├── DrawerWindow.qml
