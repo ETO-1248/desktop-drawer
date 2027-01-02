@@ -35,6 +35,7 @@ FluentWindow {
     readonly property url pluginsPageUrl: Qt.resolvedUrl("settings_pages/PluginsPage.qml")
     readonly property url drawerDetailPageUrl: Qt.resolvedUrl("settings_pages/DrawerDetailPage.qml")
     readonly property url timeSyncPageUrl: Qt.resolvedUrl("settings_pages/TimeSyncPage.qml")
+    readonly property url appearancePageUrl: Qt.resolvedUrl("settings_pages/AppearancePage.qml")
     readonly property url generalPageUrl: Qt.resolvedUrl("settings_pages/GeneralPage.qml")
     readonly property url aboutPageUrl: Qt.resolvedUrl("settings_pages/AboutPage.qml")
     property alias drawerModel: drawerModel
@@ -80,6 +81,11 @@ FluentWindow {
                 title: ctrl.strings["settings.tab.time"] || "Time & Sync",
                 page: timeSyncPageUrl,
                 icon: "ic_fluent_clock_alarm_20_regular"
+            },
+            {
+                title: ctrl.strings["settings.tab.appearance"] || "Appearance",
+                page: appearancePageUrl,
+                icon: "ic_fluent_color_20_regular"
             },
             {
                 title: ctrl.strings["settings.tab.general"] || "General",
@@ -430,6 +436,8 @@ FluentWindow {
         }
     }
 
+    property double _lastPageCheckMs: 0
+
     // 防打扰未保存提示：本轮修改中首次切换离开页面时温和提醒 1 次，之后不再重复打扰（关闭时仍有安全确认弹窗）
     Connections {
         target: navigationView
@@ -451,11 +459,15 @@ FluentWindow {
             }
             win.lastVisitedPage = nextPage
             if (win.visible) {
-                ctrl.checkExternalChanges()
+                const nowMs = Date.now()
+                if (nowMs - win._lastPageCheckMs >= 2500) {
+                    win._lastPageCheckMs = nowMs
+                    Qt.callLater(function() { ctrl.checkExternalChanges() })
+                }
             }
-            // 等 333ms 切页过渡动画结束后回收被替换的旧页面，避免连续切换抽屉时内存堆积
+            // 连续快速点击侧栏时延后 GC 回收，避免在切页动画期间触发停顿
             reclaimTimer.fullReclaim = false
-            reclaimTimer.interval = 480
+            reclaimTimer.interval = 1800
             reclaimTimer.restart()
         }
     }

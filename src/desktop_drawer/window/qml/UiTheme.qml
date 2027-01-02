@@ -4,10 +4,16 @@ QtObject {
     id: root
 
     property bool dark: false
+    property real drawerOpacity: 0.92
+    property string customBaseColor: ""
 
-    // 卡片与浮层表面（Fluent / Mica 感柔和半透明，兼顾教学大屏远距可读性）
-    readonly property color cardBg: dark ? "#E8192231" : "#F2FFFFFF"
-    readonly property color cardBgHover: dark ? "#F01E293B" : "#FAFFFFFF"
+    readonly property color _baseCardColor: customBaseColor !== ""
+        ? Qt.color(customBaseColor)
+        : Qt.color(dark ? "#192231" : "#FFFFFF")
+
+    // 卡片与浮层表面（支持自定义透明度与预设/自定义底色）
+    readonly property color cardBg: Qt.alpha(_baseCardColor, drawerOpacity)
+    readonly property color cardBgHover: Qt.alpha(_baseCardColor, Math.min(1.0, drawerOpacity + 0.05))
     readonly property color cardBorder: dark ? "#24FFFFFF" : "#160F172A"
     readonly property color cardInnerHighlight: dark ? "#16FFFFFF" : "#99FFFFFF"
 
@@ -21,9 +27,9 @@ QtObject {
     readonly property color accentSoft: dark ? "#2E60A5FA" : "#1A2563EB"
     readonly property color accentBorder: dark ? "#6660A5FA" : "#442563EB"
 
-    // 收起态右边缘标签与右上角收起钮（随深浅模式保持同色系，并通过明度差与描边维持清晰对比度）
-    readonly property color tabBg: dark ? "#EB1E293B" : "#EBFFFFFF"
-    readonly property color tabBgHover: dark ? "#F5273449" : "#FAFFFFFF"
+    // 收起态右边缘标签与右上角收起钮（随深浅模式与自定义底色同步）
+    readonly property color tabBg: Qt.alpha(_baseCardColor, Math.min(1.0, drawerOpacity + 0.02))
+    readonly property color tabBgHover: Qt.alpha(_baseCardColor, Math.min(1.0, drawerOpacity + 0.08))
     readonly property color cornerBtnBg: dark ? "#EB2C3B52" : "#E6E2E8F0"
     readonly property color cornerBtnHover: dark ? "#FF3B4E6B" : "#FFCBD5E1"
     readonly property color cornerBtnBorder: dark ? "#32FFFFFF" : "#260F172A"

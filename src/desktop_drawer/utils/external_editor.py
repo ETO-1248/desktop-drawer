@@ -51,12 +51,22 @@ def resolve_config_target(
     return candidate
 
 
+_FINGERPRINT_CACHE: dict[str, tuple[int, int, str]] = {}
+
+
 def file_fingerprint(path: Path) -> str | None:
-    """计算磁盘文件的 SHA-256 摘要；文件不存在时返回 None。"""
+    """计算磁盘文件的 SHA-256 摘要（命中 mtime_ns+size 缓存时零读盘）；文件不存在时返回 None。"""
     try:
+        st = path.stat()
         if not path.is_file():
             return None
-        return hashlib.sha256(path.read_bytes()).hexdigest()
+        key = str(path.resolve())
+        cached = _FINGERPRINT_CACHE.get(key)
+        if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+            return cached[2]
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        _FINGERPRINT_CACHE[key] = (st.st_mtime_ns, st.st_size, digest)
+        return digest
     except OSError:
         return None
 

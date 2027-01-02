@@ -32,6 +32,7 @@ Item {
     property string bannerOverflowMode: "wrap"
     property string contentUrl: ""
     property var contentBridge: null
+    property string backgroundImageUrl: ""
 
     property real liveHeight: cardHeight
     property bool resizingHeight: false
@@ -167,6 +168,27 @@ Item {
 
             Behavior on color { ColorAnimation { duration: 150 } }
             Behavior on border.color { ColorAnimation { duration: 150 } }
+
+            // 可选抽屉背景图片（配合透明度与柔光可读性遮罩）
+            Image {
+                id: cardBgImage
+                visible: root.backgroundImageUrl !== "" && !root.hiddenCard
+                anchors.fill: parent
+                anchors.margins: 1
+                source: visible ? root.backgroundImageUrl : ""
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                cache: false
+                opacity: root.colors ? root.colors.drawerOpacity : 0.92
+            }
+
+            Rectangle {
+                visible: cardBgImage.visible && cardBgImage.status === Image.Ready
+                anchors.fill: parent
+                anchors.margins: 1
+                radius: Math.max(0, card.radius - 1)
+                color: Qt.alpha(root.colors ? root.colors.cardBg : "#F2FFFFFF", 0.32)
+            }
 
             Rectangle {
                 anchors.fill: parent

@@ -88,6 +88,83 @@ class OptimizationRegressionTests(unittest.TestCase):
 
         settings_qml = (_SRC_ROOT / "window" / "qml" / "SettingsWindow.qml").read_text(encoding="utf-8")
         self.assertIn("drawerModel.setProperty(i, key, card[key])", settings_qml)
+        self.assertIn("_lastPageCheckMs", settings_qml)
+
+        detail_qml = (_SRC_ROOT / "window" / "qml" / "settings_pages" / "DrawerDetailPage.qml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("moduleLoaderDelay", detail_qml)
+
+    def test_prerelease_update_checker_detects_beta_increments(self) -> None:
+        from unittest.mock import patch
+
+        from desktop_drawer.utils.about_info import _pick_latest_release, check_github_updates
+
+        releases = [
+            {"tag_name": "v0.1.0-beta.3", "draft": True, "prerelease": True, "html_url": "https://example/draft"},
+            {"tag_name": "v0.1.0-beta.1", "draft": False, "prerelease": True, "html_url": "https://example/b1"},
+            {"tag_name": "v0.1.0-beta.2", "draft": False, "prerelease": True, "html_url": "https://example/b2"},
+        ]
+        picked = _pick_latest_release(releases)
+        self.assertEqual(picked, ("v0.1.0-beta.2", "https://example/b2"))
+
+        with patch("desktop_drawer.utils.about_info._http_get_github_json", return_value=releases):
+            res_old = check_github_updates(current_version="0.1.0-beta.1")
+            self.assertTrue(res_old["ok"])
+            self.assertTrue(res_old["has_update"])
+            self.assertEqual(res_old["latest_label"], "v0.1.0-beta.2")
+
+            res_same = check_github_updates(current_version="0.1.0-beta.2")
+            self.assertTrue(res_same["ok"])
+            self.assertFalse(res_same["has_update"])
+
+    def test_shared_scheduler_periodic_wake_stagger_and_fault_isolation(self) -> None:
+        from desktop_drawer.utils.scheduler import SharedScheduler
+
+        now = [100.0]
+        sched = SharedScheduler(clock=lambda: now[0], wake_threshold_sec=20.0)
+        ran: list[str] = []
+
+        def _boom() -> None:
+            ran.append("boom")
+            raise RuntimeError("isolated failure")
+
+        sched.register("weather", 10.0, lambda: ran.append("weather"), run_immediately=True)
+        sched.register("bad_task", 10.0, _boom, run_immediately=True)
+        self.assertEqual(sched.task_names(), ["bad_task", "weather"])
+
+        # 首次节拍执行正常任务并隔离异常任务
+        executed = sched.tick()
+        self.assertEqual(executed, ["weather"])
+        self.assertEqual(ran, ["weather", "boom"])
+
+        # 模拟息屏 60 秒后唤醒：开启 stagger_on_wake 的任务应被错峰推迟而不扎堆立执
+        now[0] = 160.0
+        executed_on_wake = sched.tick()
+        self.assertEqual(executed_on_wake, [])
+
+        # 错峰窗口过后恢复正常执行
+        now[0] = 170.0
+        executed_after = sched.tick()
+        self.assertEqual(executed_after, ["weather"])
+
+    def test_logging_writes_non_empty_file_when_enabled(self) -> None:
+        import tempfile
+
+        from desktop_drawer.utils.logging_ctl import close_logging, configure_logging
+
+        with tempfile.TemporaryDirectory() as td:
+            logs_root = Path(td) / "logs"
+            try:
+                configure_logging(logs_root, disabled=True)
+                self.assertFalse((logs_root / "deskdrawer.log").exists())
+
+                configure_logging(logs_root, disabled=False)
+                log_file = logs_root / "deskdrawer.log"
+                self.assertTrue(log_file.is_file())
+                self.assertGreater(log_file.stat().st_size, 0)
+            finally:
+                close_logging()
 
 
 if __name__ == "__main__":
