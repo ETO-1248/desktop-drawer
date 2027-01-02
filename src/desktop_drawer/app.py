@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         controller = DrawerUiController(host, app=app, loaded_fonts=loaded_fonts)
         window = DrawerWindow(controller)
         settings = SettingsDialog(controller)
-        tray = TrayIcon(controller, app, qml_engine=settings.qml_engine, parent=app)
+        tray = TrayIcon(controller, app, qml_engine=window.qml_engine, parent=app)
         controller.settingsRequested.connect(settings.show_for)
         guard.start_activation_listener(lambda: settings.show_for("drawers"))
         app.aboutToQuit.connect(window.release)

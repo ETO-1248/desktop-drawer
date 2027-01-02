@@ -174,6 +174,17 @@ class OptimizationRegressionTests(unittest.TestCase):
             finally:
                 close_logging()
 
+    def test_settings_dialog_lazy_and_destroy_on_close(self) -> None:
+        dialog_py = (_SRC_ROOT / "window" / "settings_dialog.py").read_text(encoding="utf-8")
+        app_py = (_SRC_ROOT / "app.py").read_text(encoding="utf-8")
+        settings_qml = (_SRC_ROOT / "window" / "qml" / "SettingsWindow.qml").read_text(encoding="utf-8")
+
+        self.assertIn("shared_engine=False", dialog_py)
+        self.assertIn("def scheduleDestroy(", dialog_py)
+        self.assertIn("def _destroy_window(", dialog_py)
+        self.assertIn("qml_engine=window.qml_engine", app_py)
+        self.assertIn("settingsHost.scheduleDestroy()", settings_qml)
+
 
 if __name__ == "__main__":
     unittest.main()
