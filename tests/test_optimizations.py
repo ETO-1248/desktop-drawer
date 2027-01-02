@@ -88,12 +88,12 @@ class OptimizationRegressionTests(unittest.TestCase):
 
         settings_qml = (_SRC_ROOT / "window" / "qml" / "SettingsWindow.qml").read_text(encoding="utf-8")
         self.assertIn("drawerModel.setProperty(i, key, card[key])", settings_qml)
-        self.assertIn("CachedPageSlot", settings_qml)
+        self.assertIn("_lastPageCheckMs", settings_qml)
 
         detail_qml = (_SRC_ROOT / "window" / "qml" / "settings_pages" / "DrawerDetailPage.qml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("readonly property bool moduleLoaderReady", detail_qml)
+        self.assertIn("moduleLoaderDelay", detail_qml)
 
     def test_prerelease_update_checker_detects_beta_increments(self) -> None:
         from unittest.mock import patch
