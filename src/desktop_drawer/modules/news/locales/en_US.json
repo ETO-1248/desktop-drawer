@@ -10,7 +10,7 @@
   "news.settings.autoRotate": "Auto-cycle announcements",
   "news.settings.autoRotateDesc": "Automatically rotate pages when announcements exceed page size",
   "news.settings.rotateInterval": "Rotation interval",
-  "news.settings.rotateIntervalDesc": "Pick a preset or enter custom seconds",
+  "news.settings.rotateIntervalDesc": "Auto-cycle interval in seconds (use +/- buttons or type a value)",
   "news.settings.custom": "Custom",
   "news.settings.secondsUnit": "s",
   "news.settings.listTitle": "Announcement list",

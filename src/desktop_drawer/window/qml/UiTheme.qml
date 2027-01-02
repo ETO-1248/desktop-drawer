@@ -35,11 +35,11 @@ QtObject {
     readonly property color surfaceInset: dark ? "#990B1220" : "#CCF1F5F9"
     readonly property color divider: dark ? "#1AFFFFFF" : "#120F172A"
 
-    // 启动器磁贴
-    readonly property color tileBg: dark ? "#F00F172A" : "#F21E293B"
-    readonly property color tileBgHover: dark ? "#FF1E293B" : "#FF0F172A"
-    readonly property color tileBorder: dark ? "#1EFFFFFF" : "#120F172A"
-    readonly property color tileInk: "#F8FAFC"
+    // 启动器磁贴（随深浅模式自适应）
+    readonly property color tileBg: dark ? "#F00F172A" : "#EEF1F5F9"
+    readonly property color tileBgHover: dark ? "#FF1E293B" : "#FFE2E8F0"
+    readonly property color tileBorder: dark ? "#1EFFFFFF" : "#180F172A"
+    readonly property color tileInk: dark ? "#F8FAFC" : "#0F172A"
 
     // 状态提示
     readonly property color warnBg: dark ? "#30F59E0B" : "#20F59E0B"

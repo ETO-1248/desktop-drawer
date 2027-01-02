@@ -85,7 +85,7 @@
   "settings.plugins.openDir": "開啟 Plugin 目錄",
   "settings.plugins.installedSection": "已安裝外掛",
   "settings.plugins.emptyTitle": "尚未安裝第三方外掛",
-  "settings.plugins.emptyDesc": "點擊上方按鈕從資料夾或 .zip 壓縮檔安裝；安裝完成後外掛會顯示於此處及左側「外掛」選單下。",
+  "settings.plugins.emptyDesc": "點擊上方按鈕從資料夾或 .zip 壓縮檔安裝；安裝完成後可於此處啟用、停用、管理或解除安裝。",
   "settings.plugins.configure": "管理",
   "settings.plugins.tombstoneSection": "驗證失敗 / 已拒絕的外掛",
   "settings.plugins.clearTombstone": "清除記錄",
@@ -229,5 +229,8 @@
   "tray.foldAll": "一鍵收起",
   "tray.expandAll": "一鍵展開",
   "tray.restart": "重新啟動",
-  "tray.quit": "結束程式"
+  "tray.quit": "結束程式",
+  "settings.plugins.safeLoading": "安全載入外掛",
+  "settings.plugins.safeLoadingDesc": "若已安裝的第三方外掛在載入或掛載時發生錯誤，自動停用以保障主程式穩定",
+  "settings.plugins.disabledBadge": "已停用"
 }

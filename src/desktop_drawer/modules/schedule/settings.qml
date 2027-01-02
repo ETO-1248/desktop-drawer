@@ -87,13 +87,13 @@ Column {
             Button {
                 highlighted: true
                 icon.name: "ic_fluent_arrow_download_20_regular"
-                text: root.t("schedule.settings.importBtn", "Import ClassIsland / CSES")
+                text: root.t("schedule.settings.importBtn", "Import CSES / Timetable")
                 onClicked: if (root.bridge) root.bridge.importClassIslandFile()
             }
 
             Button {
                 icon.name: "ic_fluent_arrow_upload_20_regular"
-                text: root.t("schedule.settings.exportBtn", "Export ClassIsland")
+                text: root.t("schedule.settings.exportBtn", "Export CSES (.yaml)")
                 onClicked: if (root.bridge) root.bridge.exportClassIslandFile()
             }
         }

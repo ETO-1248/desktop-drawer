@@ -215,35 +215,122 @@ class PluginInstallerTests(unittest.TestCase):
             finally:
                 ctrl.dispose()
 
+    def test_enable_disable_and_safe_plugin_loading_auto_disable(self) -> None:
+        from desktop_drawer.window.drawer_window import DrawerUiController
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            plugin_dir = root / "Plugin"
+            _write_plugin(plugin_dir, plugin_id="toggle_plug", name="可启停插件")
+            _write_plugin(plugin_dir, plugin_id="crash_plug", name="崩溃插件", raise_on_mount=True)
+
+            host = self._make_host(root, plugin_dir)
+            ctrl = DrawerUiController(host)
+            try:
+                # 默认开启安全加载插件：崩溃插件应被自动禁用并持久化到 settings.json
+                self.assertTrue(ctrl.safePluginLoading)
+                by_id = {p["id"]: p for p in ctrl.thirdPartyPlugins}
+                self.assertTrue(by_id["toggle_plug"]["enabled"])
+                self.assertFalse(by_id["crash_plug"]["enabled"])
+                self.assertIn("crash_plug", host.load_settings().get("disabled_plugins", []))
+
+                # 手动禁用正常插件：卡片移除但保留在插件列表中（enabled=False）
+                self.assertTrue(ctrl.setThirdPartyPluginEnabled("toggle_plug", False))
+                self.assertNotIn("toggle_plug", [c["id"] for c in ctrl.cards])
+                by_id2 = {p["id"]: p for p in ctrl.thirdPartyPlugins}
+                self.assertIn("toggle_plug", by_id2)
+                self.assertFalse(by_id2["toggle_plug"]["enabled"])
+
+                # 重新启用正常插件：卡片立即热挂载回来
+                self.assertTrue(ctrl.setThirdPartyPluginEnabled("toggle_plug", True))
+                self.assertIn("toggle_plug", [c["id"] for c in ctrl.cards])
+                by_id3 = {p["id"]: p for p in ctrl.thirdPartyPlugins}
+                self.assertTrue(by_id3["toggle_plug"]["enabled"])
+
+                # 关闭安全加载插件并保存
+                ctrl.setSafePluginLoading(False)
+                self.assertFalse(ctrl.safePluginLoading)
+                self.assertTrue(ctrl.commitSave())
+                self.assertFalse(host.load_settings().get("safe_plugin_loading", True))
+            finally:
+                ctrl.dispose()
+
+    def test_cses_yaml_export_roundtrip(self) -> None:
+        from desktop_drawer.modules.schedule.model import (
+            default_schedule_config,
+            dump_cses_yaml,
+            export_cses_schedule,
+            import_schedule_file,
+        )
+
+        cfg = default_schedule_config()
+        self.assertEqual(cfg.get("schedule_format"), "cses")
+        cses = export_cses_schedule(cfg)
+        self.assertEqual(cses["version"], 1)
+        self.assertTrue(len(cses["subjects"]) > 0)
+        self.assertTrue(len(cses["schedules"]) > 0)
+
+        yaml_text = dump_cses_yaml(cses)
+        self.assertIn("version: 1", yaml_text)
+        self.assertIn("subjects:", yaml_text)
+        self.assertIn("schedules:", yaml_text)
+
+        with tempfile.TemporaryDirectory() as td:
+            yml_path = Path(td) / "default_timetable.yaml"
+            yml_path.write_text(yaml_text, encoding="utf-8")
+            reloaded, fmt = import_schedule_file(yml_path)
+            self.assertEqual(fmt, "CSES")
+            self.assertEqual(len(reloaded["class_plans"]), len(cses["schedules"]))
+
     def test_plugins_qml_and_settings_navigation_wiring(self) -> None:
         settings_qml = (_QML_ROOT / "SettingsWindow.qml").read_text(encoding="utf-8")
         plugins_qml = (_QML_ROOT / "settings_pages" / "PluginsPage.qml").read_text(encoding="utf-8")
+        general_qml = (_QML_ROOT / "settings_pages" / "GeneralPage.qml").read_text(encoding="utf-8")
+        theme_qml = (_QML_ROOT / "UiTheme.qml").read_text(encoding="utf-8")
+        news_qml = (
+            _REPO_ROOT / "src" / "desktop_drawer" / "modules" / "news" / "settings.qml"
+        ).read_text(encoding="utf-8")
 
-        # SettingsWindow 中“插件”与“抽屉”同级，官方抽屉与第三方插件子菜单拆分
+        # 严禁再使用导致侧栏消失与卡死的 Qt.createQmlObject 动态构造 Component
+        self.assertNotIn("Qt.createQmlObject", settings_qml)
+        self.assertNotIn("pluginPageComponent", settings_qml)
         for token in (
             "pluginsPageUrl",
+            "drawerDetailPageUrl",
             "officialOrderKey",
-            "pluginOrderKey",
-            "pluginPageComponent",
-            'settings.tab.plugins',
-            'source === "third_party"',
+            "_consumeInitialTarget",
+            "settings.tab.plugins",
             "onPluginsChanged",
             "onPluginOperationFinished",
         ):
             self.assertIn(token, settings_qml, f"SettingsWindow.qml 缺少 {token}")
 
-        # PluginsPage 具备文件夹安装、压缩包安装、打开目录、管理、卸载与墓碑清理入口
+        # PluginsPage 与 GeneralPage 均绑定同一「安全加载插件」开关
         for token in (
             "installPluginFromFolder",
             "installPluginFromArchive",
             "openPluginDirectory",
             "ctrl.thirdPartyPlugins",
             "ctrl.pluginTombstones",
+            "setThirdPartyPluginEnabled",
             "uninstallThirdPartyPlugin",
             "clearPluginTombstone",
+            "ctrl.safePluginLoading",
+            "ctrl.setSafePluginLoading",
             "openDrawerDetail",
         ):
             self.assertIn(token, plugins_qml, f"PluginsPage.qml 缺少 {token}")
+
+        self.assertIn("ctrl.safePluginLoading", general_qml)
+        self.assertIn("ctrl.setSafePluginLoading", general_qml)
+
+        # 浅色模式下启动器磁贴底色与文字不再写死深色
+        self.assertIn('tileBg: dark ? "#F00F172A" : "#EEF1F5F9"', theme_qml)
+        self.assertIn('tileInk: dark ? "#F8FAFC" : "#0F172A"', theme_qml)
+
+        # 资讯公告轮换时间仅保留单一 SpinBox，不再出现冗余预设下拉框
+        self.assertNotIn("presetIndexFor", news_qml)
+        self.assertIn("id: intervalSpin", news_qml)
 
 
 if __name__ == "__main__":

@@ -168,6 +168,7 @@ def default_schedule_config() -> dict[str, Any]:
 
     return {
         "schema_version": 1,
+        "schedule_format": "cses",
         "profile_name": "默认课表",
         "semester_start": f"{date.today().year}-09-01",
         "week_cycle_total": 2,
@@ -186,11 +187,13 @@ def default_schedule_config() -> dict[str, Any]:
 
 
 def normalize_schedule_config(raw: dict[str, Any] | None) -> dict[str, Any]:
-    """规范化日程/课表配置，保证所有字段与引用合法。"""
+    """规范化日程/课表配置，保证所有字段与引用合法（默认采用 CSES 标准，兼容 ClassIsland 导入）。"""
     if not isinstance(raw, dict) or not raw:
         return default_schedule_config()
 
-    # 若直接传入了原始 ClassIsland Profile JSON，自动转换
+    # 若直接传入了原始 CSES 结构或 ClassIsland Profile JSON，自动转换
+    if isinstance(raw.get("schedules"), list):
+        return import_cses_schedule(raw)
     if "ClassPlans" in raw and "TimeLayouts" in raw:
         return import_classisland_profile(raw)
 
@@ -846,6 +849,7 @@ def import_cses_schedule(
     return normalize_schedule_config(
         {
             **base,
+            "schedule_format": "cses",
             "profile_name": profile_name,
             "week_cycle_total": 2,
             "selected_group_id": _DEFAULT_GROUP_GUID,
@@ -854,6 +858,150 @@ def import_cses_schedule(
             "class_plans": class_plans,
         }
     )
+
+
+def _yaml_scalar(value: Any) -> str:
+    """将标量值安全格式化为 CSES YAML 字符串（零第三方依赖）。"""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    text = str(value or "")
+    if text == "":
+        return '""'
+    needs_quote = (
+        text.strip() != text
+        or any(ch in text for ch in (":", "#", "\n", "\r", '"', "'", "[", "]", "{", "}", ",", "&", "*", "!", "|", ">", "%", "@", "`"))
+        or text.lower() in ("true", "false", "null", "yes", "no", "on", "off")
+    )
+    if needs_quote:
+        escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+        return f'"{escaped}"'
+    return text
+
+
+def export_cses_schedule(config: dict[str, Any]) -> dict[str, Any]:
+    """将当前课表导出为标准 CSES（Course/Class Schedule Exchange Schema v1）字典结构。"""
+    cfg = normalize_schedule_config(config)
+    subjects_map = cfg["subjects"]
+    time_layouts = cfg["time_layouts"]
+    class_plans = cfg["class_plans"]
+
+    cses_subjects: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+    for subj in subjects_map.values():
+        name = str(subj.get("name") or "").strip()
+        if not name or name in seen_names:
+            continue
+        seen_names.add(name)
+        entry: dict[str, Any] = {"name": name}
+        initial = str(subj.get("initial") or "").strip()
+        if initial:
+            entry["simplified_name"] = initial
+        teacher = str(subj.get("teacher") or "").strip()
+        if teacher:
+            entry["teacher"] = teacher
+        cses_subjects.append(entry)
+
+    cses_schedules: list[dict[str, Any]] = []
+    for plan in class_plans.values():
+        if not plan.get("is_enabled", True):
+            continue
+        layout = time_layouts.get(plan.get("time_layout_id", ""))
+        if not layout:
+            continue
+        lesson_slots = [item for item in layout.get("items", []) if item.get("time_type", 0) == 0]
+        plan_classes = plan.get("classes", [])
+        classes_out: list[dict[str, Any]] = []
+        for idx, slot in enumerate(lesson_slots):
+            if idx >= len(plan_classes):
+                break
+            cls = plan_classes[idx]
+            if not cls.get("is_enabled", True):
+                continue
+            sid = str(cls.get("subject_id") or "")
+            subj = subjects_map.get(sid)
+            if not subj:
+                continue
+            start_hhmm = str(slot.get("start") or "08:00")
+            end_hhmm = str(slot.get("end") or "08:45")
+            start_str = start_hhmm if len(start_hhmm) >= 8 else f"{start_hhmm}:00"
+            end_str = end_hhmm if len(end_hhmm) >= 8 else f"{end_hhmm}:00"
+            classes_out.append(
+                {
+                    "subject": str(subj.get("name") or ""),
+                    "start_time": start_str,
+                    "end_time": end_str,
+                }
+            )
+        if not classes_out:
+            continue
+
+        # 内部 week_day (0=周日, 1=周一..6=周六) -> CSES enable_day (1=周一..7=周日)
+        ci_wd = int(plan.get("week_day", 1))
+        enable_day = 7 if ci_wd == 0 else max(1, min(6, ci_wd))
+
+        w_div = int(plan.get("week_count_div", 0))
+        if w_div == 1:
+            weeks = "odd"
+        elif w_div == 2:
+            weeks = "even"
+        else:
+            weeks = "all"
+
+        cses_schedules.append(
+            {
+                "name": str(plan.get("name") or f"课表 {len(cses_schedules) + 1}"),
+                "enable_day": enable_day,
+                "weeks": weeks,
+                "classes": classes_out,
+            }
+        )
+
+    return {
+        "version": 1,
+        "subjects": cses_subjects,
+        "schedules": cses_schedules,
+    }
+
+
+def dump_cses_yaml(cses: dict[str, Any]) -> str:
+    """将标准 CSES 字典序列化为标准 .yaml 文本（与 SmartTeachCN / CSES-org 规范兼容）。"""
+    lines: list[str] = [f"version: {int(cses.get('version', 1))}"]
+    lines.append("subjects:")
+    subjects = cses.get("subjects") or []
+    if not subjects:
+        lines[-1] = "subjects: []"
+    else:
+        for subj in subjects:
+            lines.append(f"  - name: {_yaml_scalar(subj.get('name', ''))}")
+            if subj.get("simplified_name"):
+                lines.append(f"    simplified_name: {_yaml_scalar(subj['simplified_name'])}")
+            if subj.get("teacher"):
+                lines.append(f"    teacher: {_yaml_scalar(subj['teacher'])}")
+            if subj.get("room"):
+                lines.append(f"    room: {_yaml_scalar(subj['room'])}")
+
+    lines.append("schedules:")
+    schedules = cses.get("schedules") or []
+    if not schedules:
+        lines[-1] = "schedules: []"
+    else:
+        for sched in schedules:
+            lines.append(f"  - name: {_yaml_scalar(sched.get('name', ''))}")
+            lines.append(f"    enable_day: {int(sched.get('enable_day', 1))}")
+            lines.append(f"    weeks: {_yaml_scalar(sched.get('weeks', 'all'))}")
+            classes = sched.get("classes") or []
+            if not classes:
+                lines.append("    classes: []")
+            else:
+                lines.append("    classes:")
+                for cls in classes:
+                    lines.append(f"      - subject: {_yaml_scalar(cls.get('subject', ''))}")
+                    lines.append(f"        start_time: {_yaml_scalar(cls.get('start_time', '08:00:00'))}")
+                    lines.append(f"        end_time: {_yaml_scalar(cls.get('end_time', '08:45:00'))}")
+
+    return "\n".join(lines) + "\n"
 
 
 def import_ics_file(

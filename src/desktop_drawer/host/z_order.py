@@ -74,11 +74,45 @@ def normalize_z_order_mode(raw: Any) -> DesiredZOrderMode:
     return DesiredZOrderMode.BACKGROUND
 
 
+_CACHED_USER32: Any | None = None
+
+
 def _get_win32_user32() -> Any | None:
+    global _CACHED_USER32
     if sys.platform != "win32":
         return None
+    if _CACHED_USER32 is not None:
+        return _CACHED_USER32
     try:
-        return ctypes.windll.user32
+        from ctypes import wintypes
+
+        u32 = ctypes.WinDLL("user32", use_last_error=True)
+        # 64 位 Windows 必须显式声明 HWND / LONG_PTR 参数与返回类型，
+        # 否则 HWND_TOPMOST(-1) / HWND_NOTOPMOST(-2) 与高位句柄会被截断为 32 位 c_int 导致失效
+        u32.SetWindowPos.argtypes = [
+            wintypes.HWND,
+            wintypes.HWND,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_uint,
+        ]
+        u32.SetWindowPos.restype = wintypes.BOOL
+
+        for getter_name in ("GetWindowLongPtrW", "GetWindowLongW"):
+            fn = getattr(u32, getter_name, None)
+            if fn is not None:
+                fn.argtypes = [wintypes.HWND, ctypes.c_int]
+                fn.restype = ctypes.c_ssize_t
+        for setter_name in ("SetWindowLongPtrW", "SetWindowLongW"):
+            fn = getattr(u32, setter_name, None)
+            if fn is not None:
+                fn.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+                fn.restype = ctypes.c_ssize_t
+
+        _CACHED_USER32 = u32
+        return u32
     except Exception:
         return None
 
@@ -131,9 +165,12 @@ def apply_window_z_order(
         ex_style = _read_ex_style(api, win_hwnd)
         if desired is DesiredZOrderMode.BACKGROUND:
             new_style = ex_style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
-            if new_style != ex_style:
+            style_changed = new_style != ex_style
+            if style_changed:
                 _write_ex_style(api, win_hwnd, new_style)
             flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+            if style_changed:
+                flags |= SWP_FRAMECHANGED
             # 先解除可能存在的 TOPMOST，再压入桌面底层
             api.SetWindowPos(win_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags)
             ok = bool(api.SetWindowPos(win_hwnd, HWND_BOTTOM, 0, 0, 0, 0, flags))
@@ -154,9 +191,12 @@ def apply_window_z_order(
 
         if desired is DesiredZOrderMode.TOP:
             new_style = (ex_style | WS_EX_TOOLWINDOW) & ~WS_EX_NOACTIVATE
-            if new_style != ex_style:
+            style_changed = new_style != ex_style
+            if style_changed:
                 _write_ex_style(api, win_hwnd, new_style)
             flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+            if style_changed:
+                flags |= SWP_FRAMECHANGED
             ok = bool(api.SetWindowPos(win_hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags))
             if not ok:
                 return ZOrderReport(
@@ -175,9 +215,12 @@ def apply_window_z_order(
 
         # DesiredZOrderMode.NORMAL
         new_style = (ex_style | WS_EX_TOOLWINDOW) & ~WS_EX_NOACTIVATE
-        if new_style != ex_style:
+        style_changed = new_style != ex_style
+        if style_changed:
             _write_ex_style(api, win_hwnd, new_style)
         flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+        if style_changed:
+            flags |= SWP_FRAMECHANGED
         ok = bool(api.SetWindowPos(win_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags))
         if not ok:
             return ZOrderReport(
@@ -204,13 +247,33 @@ def apply_window_z_order(
         )
 
 
+def _sync_qt_window_flags(qt_window: Any, desired: DesiredZOrderMode) -> None:
+    """同步 Qt 层的置顶/置底窗口标志，防止 Qt 事件循环反过来覆盖 Win32 SetWindowPos。"""
+    try:
+        from PySide6.QtCore import Qt
+
+        flags = qt_window.flags()
+        new_flags = flags & ~Qt.WindowType.WindowStaysOnTopHint & ~Qt.WindowType.WindowStaysOnBottomHint
+        if desired is DesiredZOrderMode.BACKGROUND:
+            new_flags = new_flags | Qt.WindowType.WindowStaysOnBottomHint
+        elif desired is DesiredZOrderMode.TOP:
+            new_flags = new_flags | Qt.WindowType.WindowStaysOnTopHint
+        if new_flags != flags:
+            was_visible = bool(qt_window.isVisible()) if hasattr(qt_window, "isVisible") else False
+            qt_window.setFlags(new_flags)
+            if was_visible and hasattr(qt_window, "show"):
+                qt_window.show()
+    except Exception:
+        pass
+
+
 def apply_qt_window_z_order(
     qt_window: Any,
     mode: DesiredZOrderMode | str,
     *,
     user32: Any | None = None,
 ) -> ZOrderReport:
-    """对 Qt QQuickWindow / QWindow 应用层级策略（优先 Win32 原生，同步 Qt 兜底标志）。"""
+    """对 Qt QQuickWindow / QWindow 应用层级策略（先同步 Qt 标志，再执行 Win32 原生 SetWindowPos）。"""
     desired = normalize_z_order_mode(mode)
     if qt_window is None:
         return ZOrderReport(
@@ -220,6 +283,9 @@ def apply_qt_window_z_order(
             degraded=True,
             reason="window_is_none",
         )
+
+    _sync_qt_window_flags(qt_window, desired)
+
     hwnd = 0
     try:
         win_id = qt_window.winId()
@@ -228,19 +294,4 @@ def apply_qt_window_z_order(
     except Exception:
         hwnd = 0
 
-    report = apply_window_z_order(hwnd, desired, user32=user32)
-    if report.degraded:
-        # 非 Windows 或 Win32 失败时，尝试使用 Qt WindowFlags 兜底
-        try:
-            from PySide6.QtCore import Qt
-
-            flags = qt_window.flags()
-            flags = flags & ~Qt.WindowType.WindowStaysOnTopHint & ~Qt.WindowType.WindowStaysOnBottomHint
-            if desired is DesiredZOrderMode.BACKGROUND:
-                flags = flags | Qt.WindowType.WindowStaysOnBottomHint
-            elif desired is DesiredZOrderMode.TOP:
-                flags = flags | Qt.WindowType.WindowStaysOnTopHint
-            qt_window.setFlags(flags)
-        except Exception:
-            pass
-    return report
+    return apply_window_z_order(hwnd, desired, user32=user32)

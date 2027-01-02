@@ -212,6 +212,9 @@ class DrawerUiController(QObject):
         self._auto_start = is_autostart_enabled()
         self._disable_logs = False
         self._safe_mode = False
+        self._safe_plugin_loading = True
+        self._disabled_plugins: set[str] = set()
+        self._third_party_catalog: dict[str, dict[str, Any]] = {}
 
         # 关于与更新检查（惰性读取运行环境与许可证全文，减少冷启动 I/O）
         self._app_version = read_app_version()
@@ -450,6 +453,11 @@ class DrawerUiController(QObject):
 
     safeMode = Property(bool, _get_safe_mode, notify=systemSettingsChanged)
 
+    def _get_safe_plugin_loading(self) -> bool:
+        return self._safe_plugin_loading
+
+    safePluginLoading = Property(bool, _get_safe_plugin_loading, notify=systemSettingsChanged)
+
     # ---------- 关于与更新属性 ----------
     githubIconUrl = Property(str, lambda self: github_icon_url(), constant=True)
     githubRepoUrl = Property(str, lambda self: GITHUB_REPO_URL, constant=True)
@@ -485,22 +493,43 @@ class DrawerUiController(QObject):
 
     def _get_third_party_plugins(self) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = []
+        seen: set[str] = set()
         for card in self._cards:
             if card.get("source") != PluginSource.THIRD_PARTY.value:
                 continue
             cid = card["id"]
+            seen.add(cid)
             container = self._containers.get(cid)
             manifest = container.manifest if container is not None else None
+            meta = self._third_party_catalog.get(cid, {})
             result.append(
                 {
                     "id": cid,
-                    "name": manifest.name if manifest is not None else card.get("title", cid),
-                    "version": manifest.version if manifest is not None else "",
-                    "description": manifest.description if manifest is not None else "",
+                    "name": manifest.name if manifest is not None else meta.get("name", card.get("title", cid)),
+                    "version": manifest.version if manifest is not None else meta.get("version", ""),
+                    "description": manifest.description if manifest is not None else meta.get("description", ""),
+                    "enabled": cid not in self._disabled_plugins,
                     "hasSettings": cid in self._settings_views,
                     "hidden": bool(card.get("hidden", False)),
                     "folded": bool(card.get("folded", False)),
                     "autoCollapse": bool(card.get("autoCollapse", False)),
+                }
+            )
+        for cid in sorted(self._third_party_catalog.keys()):
+            if cid in seen:
+                continue
+            meta = self._third_party_catalog[cid]
+            result.append(
+                {
+                    "id": cid,
+                    "name": meta.get("name") or cid,
+                    "version": meta.get("version") or "",
+                    "description": meta.get("description") or "",
+                    "enabled": cid not in self._disabled_plugins,
+                    "hasSettings": False,
+                    "hidden": False,
+                    "folded": False,
+                    "autoCollapse": False,
                 }
             )
         return result
@@ -609,9 +638,20 @@ class DrawerUiController(QObject):
         mounted_third_party_ids: set[str] = set()
         mount_tombstones: list[TombstoneEntry] = []
 
+        auto_disabled_any = False
         for discovered in scan.plugins:
             cid = discovered.manifest.id
             source = discovered.manifest.source
+            if source is PluginSource.THIRD_PARTY:
+                self._third_party_catalog[cid] = {
+                    "id": cid,
+                    "name": discovered.manifest.name or cid,
+                    "version": discovered.manifest.version or "",
+                    "description": discovered.manifest.description or "",
+                }
+                if cid in self._disabled_plugins:
+                    logger.info("第三方插件 %s 已禁用，跳过挂载", cid)
+                    continue
             if cid in self._containers:
                 continue
             ctx = HostContextImpl(
@@ -632,6 +672,10 @@ class DrawerUiController(QObject):
                         else str(content_view)
                     )
                     logger.warning("第三方插件 %s 挂载失败，不生成卡片: %s", cid, fault_msg)
+                    if self._safe_plugin_loading:
+                        self._disabled_plugins.add(cid)
+                        auto_disabled_any = True
+                        logger.warning("安全加载插件已自动禁用出错插件: %s", cid)
                     mount_tombstones.append(
                         TombstoneEntry(
                             plugin_id=cid,
@@ -689,6 +733,21 @@ class DrawerUiController(QObject):
             official_ids=official_ids,
             loaded_layout=loaded_layout,
         )
+        if auto_disabled_any:
+            self._persist_disabled_plugins()
+
+    def _persist_disabled_plugins(self) -> None:
+        """将当前禁用插件列表即时写回 settings.json，避免重启后再次加载出错插件。"""
+        if self._host is None:
+            return
+        try:
+            persisted = dict(self._host.load_settings())
+            persisted["disabled_plugins"] = sorted(self._disabled_plugins)
+            self._host.save_settings(persisted, source=SaveSource.MIGRATION, immediate=True)
+            self._host_settings["disabled_plugins"] = sorted(self._disabled_plugins)
+            self._disk_fingerprints["settings.json"] = file_fingerprint(self._host.settings_path)
+        except Exception:
+            pass
 
     def _reconcile_tombstones(
         self,
@@ -772,6 +831,7 @@ class DrawerUiController(QObject):
                 "auto_start": self._auto_start,
                 "disable_logs": self._disable_logs,
                 "safe_mode": self._safe_mode,
+                "safe_plugin_loading": self._safe_plugin_loading,
                 "z_order_mode": self._z_order_mode,
                 "target_screen": self._target_screen,
                 "update_channel": self._update_channel,
@@ -841,6 +901,14 @@ class DrawerUiController(QObject):
             self._auto_start = is_autostart_enabled()
         self._disable_logs = bool(settings.get("disable_logs", False))
         self._safe_mode = bool(settings.get("safe_mode", False))
+        self._safe_plugin_loading = bool(settings.get("safe_plugin_loading", True))
+        raw_disabled = settings.get("disabled_plugins", [])
+        if isinstance(raw_disabled, list):
+            self._disabled_plugins = {
+                str(item).strip() for item in raw_disabled if isinstance(item, str) and item.strip()
+            }
+        else:
+            self._disabled_plugins = set()
         self._z_order_mode = normalize_z_order_mode(settings.get("z_order_mode", "background")).value
         raw_screen = settings.get("target_screen", "")
         self._target_screen = raw_screen.strip() if isinstance(raw_screen, str) else ""
@@ -1258,6 +1326,15 @@ class DrawerUiController(QObject):
         self.systemSettingsChanged.emit()
         self._refresh_dirty()
 
+    @Slot(bool)
+    def setSafePluginLoading(self, enabled: bool) -> None:
+        value = bool(enabled)
+        if value == self._safe_plugin_loading:
+            return
+        self._safe_plugin_loading = value
+        self.systemSettingsChanged.emit()
+        self._refresh_dirty()
+
     @Slot(result=int)
     def deleteLogs(self) -> int:
         """立即清理 logs 目录下的所有日志文件。"""
@@ -1507,6 +1584,13 @@ class DrawerUiController(QObject):
             container.dispose()
             return False
 
+        self._third_party_catalog[plugin_id] = {
+            "id": plugin_id,
+            "name": discovered.manifest.name or plugin_id,
+            "version": discovered.manifest.version or "",
+            "description": discovered.manifest.description or "",
+        }
+        self._disabled_plugins.discard(plugin_id)
         self._containers[plugin_id] = container
         self._content_views[plugin_id] = content_view
         self._attach_bridge(content_view.bridge)
@@ -1554,6 +1638,7 @@ class DrawerUiController(QObject):
             except Exception:
                 pass
 
+        self._persist_disabled_plugins()
         self._capture_disk_fingerprints()
         self._saved_snapshot = self._snapshot()
         self._emit_cards()
@@ -1626,6 +1711,63 @@ class DrawerUiController(QObject):
             self.pluginOperationFinished.emit(False, f"打开压缩包选择框失败: {exc}")
             return False
 
+    @Slot(str, bool, result=bool)
+    def setThirdPartyPluginEnabled(self, plugin_id: str, enabled: bool) -> bool:
+        """启用或禁用指定第三方插件（禁用仅卸载运行时卡片，保留 Plugin/<id>/ 与 data/plugins/ 配置）。"""
+        if self._host is None:
+            return False
+        cid = str(plugin_id or "").strip()
+        official_ids = {card_id for card_id, *_rest in _DEFAULT_CARDS}
+        if not cid or cid in official_ids:
+            self.pluginOperationFinished.emit(False, "官方内置模块不可在此禁用")
+            return False
+
+        want_enable = bool(enabled)
+        if not want_enable:
+            self._disabled_plugins.add(cid)
+            container = self._containers.pop(cid, None)
+            if container is not None:
+                manifest = container.manifest
+                self._third_party_catalog[cid] = {
+                    "id": cid,
+                    "name": manifest.name or cid,
+                    "version": manifest.version or "",
+                    "description": manifest.description or "",
+                }
+                container.dispose()
+            self._content_views.pop(cid, None)
+            self._settings_views.pop(cid, None)
+            self._cards = [card for card in self._cards if card["id"] != cid]
+            self._persist_disabled_plugins()
+            self._capture_disk_fingerprints()
+            self._saved_snapshot = self._snapshot()
+            self._emit_cards()
+            self.pluginsChanged.emit()
+            name = self._third_party_catalog.get(cid, {}).get("name") or cid
+            self.pluginOperationFinished.emit(True, f"已禁用插件「{name}」")
+            return True
+
+        # 启用插件并立即尝试热挂载；若启用时报错且开启了安全加载，则自动回退禁用
+        self._disabled_plugins.discard(cid)
+        mounted = self._mount_single_third_party_plugin(cid)
+        if not mounted:
+            if self._safe_plugin_loading:
+                self._disabled_plugins.add(cid)
+                self._persist_disabled_plugins()
+                self.pluginsChanged.emit()
+                self.pluginOperationFinished.emit(
+                    False,
+                    f"插件「{cid}」加载出错，已通过安全加载自动禁用",
+                )
+            else:
+                self.pluginsChanged.emit()
+                self.pluginOperationFinished.emit(False, f"启用插件「{cid}」失败，请检查日志")
+            return False
+
+        name = self._third_party_catalog.get(cid, {}).get("name") or cid
+        self.pluginOperationFinished.emit(True, f"已启用插件「{name}」")
+        return True
+
     @Slot(str, result=bool)
     def uninstallThirdPartyPlugin(self, plugin_id: str) -> bool:
         """卸载第三方插件（停止容器、移除抽屉卡片、删除 Plugin/<id>/，保留 data/plugins 配置）。"""
@@ -1643,12 +1785,15 @@ class DrawerUiController(QObject):
         self._content_views.pop(cid, None)
         self._settings_views.pop(cid, None)
         self._cards = [card for card in self._cards if card["id"] != cid]
+        self._disabled_plugins.discard(cid)
+        self._third_party_catalog.pop(cid, None)
 
         ok, msg = uninstall_plugin(
             cid,
             plugin_dir=self._host.third_party_plugin_dir,
             roots=self._host.roots,
         )
+        self._persist_disabled_plugins()
         self._capture_disk_fingerprints()
         self._saved_snapshot = self._snapshot()
         self._emit_cards()
@@ -1721,6 +1866,8 @@ class DrawerUiController(QObject):
             settings["auto_start"] = self._auto_start
             settings["disable_logs"] = self._disable_logs
             settings["safe_mode"] = self._safe_mode
+            settings["safe_plugin_loading"] = self._safe_plugin_loading
+            settings["disabled_plugins"] = sorted(self._disabled_plugins)
             settings["z_order_mode"] = self._z_order_mode
             settings["target_screen"] = self._target_screen
             settings["update_channel"] = self._update_channel
@@ -1845,7 +1992,22 @@ class DrawerWindow(QObject):
             content_height, rects = self._pending_shape
             self._pending_shape = None
             self.updateShape(content_height, rects)
+        if self._root is not None and hasattr(self._root, "activeChanged"):
+            try:
+                self._root.activeChanged.connect(self._on_root_active_changed)
+            except Exception:
+                pass
         QTimer.singleShot(80, self._apply_z_order)
+
+    def _on_root_active_changed(self) -> None:
+        if self._root is None:
+            return
+        if self._controller.zOrderMode == "background":
+            try:
+                if self._root.isActive():
+                    QTimer.singleShot(0, self._apply_z_order)
+            except Exception:
+                pass
 
     @property
     def root(self):

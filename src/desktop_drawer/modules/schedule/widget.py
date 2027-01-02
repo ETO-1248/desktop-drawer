@@ -16,7 +16,9 @@ from desktop_drawer.contracts.plugin import HostContext
 
 from .model import (
     compute_week_number,
+    dump_cses_yaml,
     export_classisland_profile,
+    export_cses_schedule,
     get_day_plan_entries,
     import_ics_file,
     import_ics_url,
@@ -596,13 +598,13 @@ class ScheduleBridge(QObject):
 
     @Slot(result=bool)
     def importClassIslandFile(self) -> bool:
-        """弹出文件选择器导入 ClassIsland Profile JSON、CSES (JSON/YAML) 或 iCalendar (.ics)。"""
-        title = self._tr("schedule.settings.importDialogTitle", "Import ClassIsland / CSES / ICS")
+        """弹出文件选择器导入 CSES (.yaml/.yml/.json)、ClassIsland Profile (.json) 或 iCalendar (.ics)。"""
+        title = self._tr("schedule.settings.importDialogTitle", "Import CSES / Timetable / ICS")
         path, _filter = QFileDialog.getOpenFileName(
             None,
             title,
             "",
-            "Schedule & Calendar (*.json *.yaml *.yml *.ics);;ClassIsland Profile (*.json);;CSES (*.yaml *.yml *.json);;iCalendar (*.ics);;All Files (*.*)",
+            "CSES & Schedule (*.yaml *.yml *.json *.ics);;CSES Timetable (*.yaml *.yml *.json);;ClassIsland Profile (*.json);;iCalendar (*.ics);;All Files (*.*)",
         )
         if not path:
             return False
@@ -624,25 +626,30 @@ class ScheduleBridge(QObject):
 
     @Slot(result=bool)
     def exportClassIslandFile(self) -> bool:
-        """将当前课表导出为标准 ClassIsland Profile JSON 文件。"""
-        title = self._tr("schedule.settings.exportDialogTitle", "Export ClassIsland Timetable")
-        default_name = f"{self.profileName or 'DeskDrawer'}.json"
+        """默认将当前课表导出为标准 CSES (.yaml) 文件（选择 .json 时仍兼容导出 ClassIsland Profile）。"""
+        title = self._tr("schedule.settings.exportDialogTitle", "Export CSES Timetable (.yaml)")
+        default_name = f"{self.profileName or 'DeskDrawer'}.yaml"
         path, _filter = QFileDialog.getSaveFileName(
             None,
             title,
             default_name,
-            "ClassIsland Profile (*.json)",
+            "CSES Timetable (*.yaml *.yml);;ClassIsland Profile (*.json)",
         )
         if not path:
             return False
         try:
-            payload = export_classisland_profile(self._config)
-            Path(path).write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            msg = self._tr("schedule.settings.exportOk", "Exported ClassIsland timetable")
+            target = Path(path)
+            if target.suffix.lower() == ".json":
+                payload = export_classisland_profile(self._config)
+                target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            else:
+                cses = export_cses_schedule(self._config)
+                target.write_text(dump_cses_yaml(cses), encoding="utf-8")
+            msg = self._tr("schedule.settings.exportOk", "Exported CSES timetable (.yaml)")
             self.importFinished.emit(True, msg)
             return True
         except Exception as exc:
-            self._ctx.log("warning", "导出 ClassIsland 课表失败", path=path, detail=str(exc))
+            self._ctx.log("warning", "导出 CSES 课表失败", path=path, detail=str(exc))
             msg = self._tr("schedule.settings.exportFailed", "Export failed")
             self.importFinished.emit(False, f"{msg}: {exc}")
             return False

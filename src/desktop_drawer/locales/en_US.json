@@ -85,7 +85,7 @@
   "settings.plugins.openDir": "Open Plugin/",
   "settings.plugins.installedSection": "Installed plugins",
   "settings.plugins.emptyTitle": "No third-party plugins installed",
-  "settings.plugins.emptyDesc": "Install from a folder or .zip archive above. Installed plugins appear here and in the sidebar under Plugins.",
+  "settings.plugins.emptyDesc": "Install from a folder or .zip archive above. Installed plugins appear here for enabling, disabling, configuration, and removal.",
   "settings.plugins.configure": "Configure",
   "settings.plugins.tombstoneSection": "Rejected / failed plugins",
   "settings.plugins.clearTombstone": "Dismiss",
@@ -229,5 +229,8 @@
   "tray.foldAll": "Fold All Drawers",
   "tray.expandAll": "Expand All Drawers",
   "tray.restart": "Restart",
-  "tray.quit": "Quit"
+  "tray.quit": "Quit",
+  "settings.plugins.safeLoading": "Safe plugin loading",
+  "settings.plugins.safeLoadingDesc": "Automatically disable a third-party plugin if an error occurs while loading or mounting it",
+  "settings.plugins.disabledBadge": "Disabled"
 }

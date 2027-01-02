@@ -438,7 +438,7 @@ class FourLocaleParityTest(unittest.TestCase):
         self.assertNotIn("setUpdateChannel", about_qml)
 
         from desktop_drawer.utils.about_info import BILIBILI_URL, _parse_semver_tuple, read_app_version
-        self.assertEqual(read_app_version(), "0.1.0-beta.1")
+        self.assertEqual(read_app_version(), "0.1.0-beta.2")
         self.assertEqual(BILIBILI_URL, "https://b23.tv/VaU04F1")
         self.assertLess(_parse_semver_tuple("v0.1.0-alpha.1"), _parse_semver_tuple("v0.1.0-beta.1"))
         self.assertLess(_parse_semver_tuple("v0.1.0-beta.1"), _parse_semver_tuple("v0.1.0-beta.2"))
