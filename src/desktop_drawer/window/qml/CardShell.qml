@@ -170,21 +170,27 @@ Item {
             Behavior on color { ColorAnimation { duration: 150 } }
             Behavior on border.color { ColorAnimation { duration: 150 } }
 
-            // 可选抽屉背景图片（使用圆角蒙版严格贴合抽屉圆角，配合透明度与可读性遮罩）
+            // 可选抽屉背景图片（使用 layer 纹理源 + 圆角蒙版严格贴合抽屉圆角，配合透明度与可读性遮罩）
             Item {
                 id: cardBgContainer
                 visible: root.backgroundImageUrl !== "" && !root.hiddenCard
                 anchors.fill: parent
                 anchors.margins: 1
 
-                Image {
-                    id: cardBgImage
+                Item {
+                    id: cardBgSource
                     anchors.fill: parent
-                    source: cardBgContainer.visible ? root.backgroundImageUrl : ""
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: false
                     visible: false
+                    layer.enabled: cardBgContainer.visible && cardBgImage.status === Image.Ready
+
+                    Image {
+                        id: cardBgImage
+                        anchors.fill: parent
+                        source: cardBgContainer.visible ? root.backgroundImageUrl : ""
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: false
+                    }
                 }
 
                 Rectangle {
@@ -193,12 +199,12 @@ Item {
                     radius: Math.max(0, card.radius - 1)
                     color: "#FFFFFF"
                     visible: false
-                    layer.enabled: true
+                    layer.enabled: cardBgContainer.visible && cardBgImage.status === Image.Ready
                 }
 
                 MultiEffect {
                     anchors.fill: parent
-                    source: cardBgImage
+                    source: cardBgSource
                     maskEnabled: true
                     maskSource: cardBgMask
                     maskThresholdMin: 0.5

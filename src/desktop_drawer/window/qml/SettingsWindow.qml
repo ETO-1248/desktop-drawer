@@ -4,8 +4,8 @@ import QtQuick.Controls.Basic as QQC
 import QtQuick.Layouts
 import RinUI
 
-// 标准 Windows 11 设置窗口（RinUI FluentWindow）：DR 应用图标 + 最多 3 条 Toast 队列 + 抽屉/时间与校时/底部通用导航
-FluentWindow {
+// 标准 Windows 11 设置窗口（RinUI FluentWindowBase）：原生标题栏 + 最多 3 条 Toast 队列 + 轻量 Fluent 侧栏 + O(1) 页面缓存池
+FluentWindowBase {
     id: win
     objectName: "settingsWindow"
 
@@ -16,6 +16,8 @@ FluentWindow {
     visible: false
     title: ctrl.strings["settings.title"] || "DeskDrawer"
     icon: ctrl.appIconUrl
+    titleEnabled: true
+    titleBarHeight: Theme.currentTheme.appearance.windowTitleBarHeight
 
     // 显式保留标准 Windows 窗口三键（最小化、最大化/还原、关闭）
     minimizeVisible: true
@@ -24,17 +26,16 @@ FluentWindow {
     minimizeEnabled: true
     closeEnabled: true
 
-    // 标准 Windows 11 设置布局：保留 FluentWindow 原生标题栏与 Toast 浮层，内容区切换为 O(1) 页面缓存池（切页提速 10 倍+）
-    appLayerEnabled: true
-    navigationItems: []
-    navigationView.visible: false
-    navigationView.enabled: false
-
     property string initialCardId: ""
     property string selectedCardId: ""
     property string currentRoute: "drawers"
     property bool drawersExpanded: true
     property var visitedRoutes: ({ "drawers": true })
+    property string lastVisitedPage: ""
+    property bool suppressPageToast: false
+    // 温和防打扰策略：单次未保存周期内，离开页面最多只轻提示 1 次，避免每次切页重复弹窗
+    property bool dirtyToastShown: false
+    property bool _externalDialogOpen: false
 
     readonly property url drawersPageUrl: Qt.resolvedUrl("settings_pages/DrawersPage.qml")
     readonly property url pluginsPageUrl: Qt.resolvedUrl("settings_pages/PluginsPage.qml")
@@ -185,11 +186,6 @@ FluentWindow {
         return (card && card.title) ? card.title : cardId
     }
 
-    property string lastVisitedPage: ""
-    property bool suppressPageToast: false
-    // 温和防打扰策略：单次未保存周期内，离开页面最多只轻提示 1 次，避免每次切页重复弹窗
-    property bool dirtyToastShown: false
-
     // 统一 Toast 提示入口（同屏最多保留 3 条，超出时关闭最旧一条）：
     // - "success" -> 绿色 (Severity.Success，成功)
     // - "notice"  -> 黄色 (Severity.Warning，注意)
@@ -318,7 +314,103 @@ FluentWindow {
         }
     }
 
-    // 侧栏菜单项（极简轻量 Fluent 风格，零 StackView 开销）
+    function promptExternalChanges(changedFiles, hasDraft, fromSave) {
+        if (_externalDialogOpen)
+            return
+        _externalDialogOpen = true
+        externalChangeDialogLoader.active = true
+        if (externalChangeDialogLoader.item) {
+            externalChangeDialogLoader.item.openPrompt(changedFiles, Boolean(hasDraft), Boolean(fromSave))
+        }
+    }
+
+    function forceSaveSettings() {
+        confirmModalTimer.stop()
+        confirmDialog.close()
+        if (ctrl.forceCommitSave()) {
+            dirtyToastShown = false
+            showToast(
+                "success",
+                ctrl.strings["settings.saved"] || "Saved",
+                ctrl.strings["settings.general.note"] || "",
+                1800
+            )
+        } else {
+            showToast(
+                "warning",
+                ctrl.strings["settings.saveFailed"] || "Save failed",
+                "",
+                2800
+            )
+        }
+    }
+
+    function _consumeInitialTarget() {
+        const target = initialCardId
+        if (!target)
+            return
+        initialCardId = ""
+        suppressPageToast = true
+        if (target === "drawers") {
+            navigateTo("drawers")
+        } else if (target === "plugins") {
+            navigateTo("plugins")
+        } else if (target === "appearance") {
+            navigateTo("appearance")
+        } else {
+            openDrawerDetail(target)
+        }
+        Qt.callLater(function() {
+            win.suppressPageToast = false
+        })
+    }
+
+    Component.onCompleted: {
+        syncGlobalFont()
+        lastVisitedPage = currentRoute
+        refreshRows()
+    }
+
+    onInitialCardIdChanged: {
+        if (visible && initialCardId !== "") {
+            _consumeInitialTarget()
+        }
+    }
+
+    onActiveChanged: {
+        if (active && visible) {
+            ctrl.checkExternalChanges()
+        }
+    }
+
+    onVisibleChanged: {
+        confirmModalTimer.stop()
+        confirmDialog.close()
+        if (visible) {
+            reclaimTimer.stop()
+            syncGlobalFont()
+            suppressPageToast = true
+            _markVisited(currentRoute)
+            refreshRows()
+            if (initialCardId !== "") {
+                _consumeInitialTarget()
+            }
+            Qt.callLater(function() {
+                win.suppressPageToast = false
+                ctrl.checkExternalChanges()
+            })
+        } else {
+            suppressPageToast = true
+            reclaimTimer.restart()
+        }
+    }
+
+    onClosing: (close) => {
+        close.accepted = false
+        requestClose()
+    }
+
+    // 侧栏菜单项内联组件（极简轻量 Fluent 风格，零 StackView 开销）
     component FastNavItem: Rectangle {
         id: navBtn
         property string iconName: ""
@@ -357,7 +449,7 @@ FluentWindow {
             spacing: 10
 
             IconWidget {
-                Layout.alignment: navBtn.compact ? Qt.AlignHCenter | Qt.AlignVCenter : Qt.AlignVCenter
+                Layout.alignment: navBtn.compact ? (Qt.AlignHCenter | Qt.AlignVCenter) : Qt.AlignVCenter
                 Layout.fillWidth: navBtn.compact
                 icon: navBtn.iconName
                 size: navBtn.indented ? 16 : 18
@@ -409,17 +501,30 @@ FluentWindow {
         }
     }
 
-    // 高速主壳层：严格贴齐 navigationView 几何，左侧 Fluent 侧栏 + 右侧 O(1) 页面缓存池
+    // 单页缓存槽内联组件（首次访问异步加载，之后切换仅变更 visible，耗时 < 1ms）
+    component CachedPageSlot: Loader {
+        property string routeKey: ""
+        anchors.fill: parent
+        asynchronous: true
+        active: Boolean(win.visitedRoutes && win.visitedRoutes[routeKey])
+        visible: win.currentRoute === routeKey && status === Loader.Ready
+        enabled: visible
+    }
+
+    // FluentWindowBase.content 映射到 contentArea.children（仅接受 QQuickItem）：
+    // 因此仅放置唯一视觉根节点 fastShell（anchors.fill: parent），所有非视觉对象均挂载在其 data 内
     Item {
         id: fastShell
-        anchors.fill: navigationView
+        anchors.fill: parent
         readonly property bool compactMode: win.width < 720
 
         RowLayout {
             anchors.fill: parent
+            anchors.rightMargin: 6
+            anchors.bottomMargin: 6
             spacing: 0
 
-            // 左侧导航栏
+            // 左侧 Fluent 导航栏
             Item {
                 Layout.preferredWidth: fastShell.compactMode ? 54 : 246
                 Layout.fillHeight: true
@@ -429,7 +534,7 @@ FluentWindow {
                     anchors.leftMargin: 6
                     anchors.rightMargin: 6
                     anchors.topMargin: 4
-                    anchors.bottomMargin: 10
+                    anchors.bottomMargin: 6
                     spacing: 2
 
                     // 上部可滚动导航列表（抽屉及子项 / 插件 / 时间与校时 / 外观）
@@ -543,16 +648,6 @@ FluentWindow {
                 border.width: 1
                 border.color: Theme.currentTheme.colors.cardBorderColor
 
-                // 辅助组件：单页缓存槽
-                component CachedPageSlot: Loader {
-                    property string routeKey: ""
-                    anchors.fill: parent
-                    asynchronous: true
-                    active: Boolean(win.visitedRoutes && win.visitedRoutes[routeKey])
-                    visible: win.currentRoute === routeKey && status === Loader.Ready
-                    enabled: visible
-                }
-
                 CachedPageSlot {
                     routeKey: "drawers"
                     source: win.drawersPageUrl
@@ -583,372 +678,276 @@ FluentWindow {
                 }
             }
         }
-    }
 
-    Connections {
-        target: ctrl
-        function onCardsChanged() { win.refreshRows() }
-        function onFontChanged() { win.syncGlobalFont() }
-        function onDirtyChanged() {
-            if (!ctrl.dirty)
-                win.dirtyToastShown = false
+        Connections {
+            target: ctrl
+            function onCardsChanged() { win.refreshRows() }
+            function onFontChanged() { win.syncGlobalFont() }
+            function onDirtyChanged() {
+                if (!ctrl.dirty)
+                    win.dirtyToastShown = false
+            }
+            function onNtpSyncFinished(ok, message) {
+                win.showToast(
+                    ok ? "success" : "warning",
+                    message || (ok ? "同步成功" : "同步失败"),
+                    ok && ctrl.ntpLastSync ? ctrl.ntpLastSync : "",
+                    2200
+                )
+            }
+            function onFoldChanged(cardId, folded) {
+                for (let i = 0; i < drawerModel.count; ++i) {
+                    if (drawerModel.get(i).cardId === cardId) {
+                        drawerModel.setProperty(i, "folded", folded)
+                        break
+                    }
+                }
+            }
+            function onCardBehaviorChanged(cardId, key, value) {
+                for (let i = 0; i < drawerModel.count; ++i) {
+                    if (drawerModel.get(i).cardId === cardId) {
+                        drawerModel.setProperty(i, key, value)
+                        break
+                    }
+                }
+            }
+            function onConfigOpenFinished(ok, message) {
+                win.showToast(
+                    ok ? "success" : "warning",
+                    ok
+                        ? (ctrl.strings["settings.external.opened"] || "Opened in system editor")
+                        : (ctrl.strings["settings.external.openFailed"] || "Failed to open config"),
+                    message || "",
+                    2400
+                )
+            }
+            function onExternalChangesDetected(changedFiles, hasDraft) {
+                if (!win.visible || !changedFiles || changedFiles.length === 0)
+                    return
+                win.promptExternalChanges(changedFiles, hasDraft, false)
+            }
+            function onExternalSaveConflict(changedFiles) {
+                if (!changedFiles || changedFiles.length === 0)
+                    return
+                win.promptExternalChanges(changedFiles, true, true)
+            }
+            function onPluginsChanged() { win.refreshRows() }
+            function onPluginOperationFinished(ok, message) {
+                win.showToast(
+                    ok ? "success" : "warning",
+                    message || (ok ? "Success" : "Failed"),
+                    "",
+                    2600
+                )
+            }
         }
-        function onNtpSyncFinished(ok, message) {
-            win.showToast(
-                ok ? "success" : "warning",
-                message || (ok ? "同步成功" : "同步失败"),
-                ok && ctrl.ntpLastSync ? ctrl.ntpLastSync : "",
-                2200
-            )
-        }
-        function onFoldChanged(cardId, folded) {
-            for (let i = 0; i < drawerModel.count; ++i) {
-                if (drawerModel.get(i).cardId === cardId) {
-                    drawerModel.setProperty(i, "folded", folded)
-                    break
+
+        // 仅在窗口关闭后延迟释放缓存页与 GPU 离屏资源，打开期间切页零 GC 停顿
+        Timer {
+            id: reclaimTimer
+            interval: 2500
+            repeat: false
+            onTriggered: {
+                if (!win.visible) {
+                    const keep = {}
+                    keep[win.currentRoute] = true
+                    win.visitedRoutes = keep
+                    if (typeof settingsHost !== "undefined" && settingsHost) {
+                        settingsHost.reclaimMemory(true)
+                    } else {
+                        gc()
+                    }
                 }
             }
         }
-        function onCardBehaviorChanged(cardId, key, value) {
-            for (let i = 0; i < drawerModel.count; ++i) {
-                if (drawerModel.get(i).cardId === cardId) {
-                    drawerModel.setProperty(i, key, value)
-                    break
+
+        Timer {
+            id: confirmModalTimer
+            interval: 150
+            repeat: false
+            onTriggered: {
+                if (win.visible && ctrl.dirty) {
+                    confirmDialog.open()
                 }
             }
         }
-        function onConfigOpenFinished(ok, message) {
-            win.showToast(
-                ok ? "success" : "warning",
-                ok
-                    ? (ctrl.strings["settings.external.opened"] || "Opened in system editor")
-                    : (ctrl.strings["settings.external.openFailed"] || "Failed to open config"),
-                message || "",
-                2400
-            )
-        }
-        function onExternalChangesDetected(changedFiles, hasDraft) {
-            if (!win.visible || !changedFiles || changedFiles.length === 0)
-                return
-            win.promptExternalChanges(changedFiles, hasDraft, false)
-        }
-        function onExternalSaveConflict(changedFiles) {
-            if (!changedFiles || changedFiles.length === 0)
-                return
-            win.promptExternalChanges(changedFiles, true, true)
-        }
-        function onPluginsChanged() { win.refreshRows() }
-        function onPluginOperationFinished(ok, message) {
-            win.showToast(
-                ok ? "success" : "warning",
-                message || (ok ? "Success" : "Failed"),
-                "",
-                2600
-            )
-        }
-    }
 
-    property bool _externalDialogOpen: false
-
-    function promptExternalChanges(changedFiles, hasDraft, fromSave) {
-        if (_externalDialogOpen)
-            return
-        _externalDialogOpen = true
-        externalChangeDialogLoader.active = true
-        if (externalChangeDialogLoader.item) {
-            externalChangeDialogLoader.item.openPrompt(changedFiles, Boolean(hasDraft), Boolean(fromSave))
-        }
-    }
-
-    function forceSaveSettings() {
-        confirmModalTimer.stop()
-        confirmDialog.close()
-        if (ctrl.forceCommitSave()) {
-            dirtyToastShown = false
-            showToast(
-                "success",
-                ctrl.strings["settings.saved"] || "Saved",
-                ctrl.strings["settings.general.note"] || "",
-                1800
-            )
-        } else {
-            showToast(
-                "warning",
-                ctrl.strings["settings.saveFailed"] || "Save failed",
-                "",
-                2800
-            )
-        }
-    }
-
-    // 仅在窗口关闭后延迟释放缓存页与 GPU 离屏资源，打开期间切页零 GC 停顿
-    Timer {
-        id: reclaimTimer
-        interval: 2500
-        repeat: false
-        onTriggered: {
-            if (!win.visible) {
-                const keep = {}
-                keep[win.currentRoute] = true
-                win.visitedRoutes = keep
-                if (typeof settingsHost !== "undefined" && settingsHost) {
-                    settingsHost.reclaimMemory(true)
-                } else {
-                    gc()
-                }
-            }
-        }
-    }
-
-    Timer {
-        id: confirmModalTimer
-        interval: 150
-        repeat: false
-        onTriggered: {
-            if (win.visible && ctrl.dirty) {
-                confirmDialog.open()
-            }
-        }
-    }
-
-    Component.onCompleted: {
-        syncGlobalFont()
-        lastVisitedPage = currentRoute
-        refreshRows()
-    }
-
-    function _consumeInitialTarget() {
-        const target = initialCardId
-        if (!target)
-            return
-        initialCardId = ""
-        suppressPageToast = true
-        if (target === "drawers") {
-            navigateTo("drawers")
-        } else if (target === "plugins") {
-            navigateTo("plugins")
-        } else if (target === "appearance") {
-            navigateTo("appearance")
-        } else {
-            openDrawerDetail(target)
-        }
-        Qt.callLater(function() {
-            win.suppressPageToast = false
-        })
-    }
-
-    onInitialCardIdChanged: {
-        if (visible && initialCardId !== "") {
-            _consumeInitialTarget()
-        }
-    }
-
-    onActiveChanged: {
-        if (active && visible) {
-            ctrl.checkExternalChanges()
-        }
-    }
-
-    onVisibleChanged: {
-        confirmModalTimer.stop()
-        confirmDialog.close()
-        if (visible) {
-            reclaimTimer.stop()
-            syncGlobalFont()
-            suppressPageToast = true
-            _markVisited(currentRoute)
-            refreshRows()
-            if (initialCardId !== "") {
-                _consumeInitialTarget()
-            }
-            Qt.callLater(function() {
-                win.suppressPageToast = false
-                ctrl.checkExternalChanges()
-            })
-        } else {
-            suppressPageToast = true
-            reclaimTimer.restart()
-        }
-    }
-
-    onClosing: (close) => {
-        close.accepted = false
-        requestClose()
-    }
-
-    Shortcut {
-        sequence: "Ctrl+S"
-        onActivated: win.saveSettings()
-    }
-
-    ListModel {
-        id: drawerModel
-    }
-
-    // RinUI 原生 Windows 11 模态确认弹窗（柔和蓝/红按钮）
-    Dialog {
-        id: confirmDialog
-        title: ctrl.strings["settings.unsaved.title"] || ""
-        modal: true
-
-        Text {
-            Layout.fillWidth: true
-            typography: Typography.Body
-            wrapMode: Text.Wrap
-            color: Theme.currentTheme.colors.textSecondaryColor
-            text: ctrl.strings["settings.unsaved.desc"] || ""
+        Shortcut {
+            sequence: "Ctrl+S"
+            onActivated: win.saveSettings()
         }
 
-        footer: DialogButtonBox {
-            QQC.Button {
-                id: saveCloseBtn
-                text: ctrl.strings["settings.unsaved.saveClose"] || "Save & Close"
-                implicitWidth: Math.max(saveCloseLabel.implicitWidth + 28, 92)
-                implicitHeight: 32
-                hoverEnabled: true
-                onClicked: win.saveAndClose()
-
-                background: Rectangle {
-                    radius: Theme.currentTheme.appearance.buttonRadius
-                    color: ctrl.darkTheme
-                        ? (saveCloseBtn.pressed ? "#3860A5FA" : (saveCloseBtn.hovered ? "#2E60A5FA" : "#2260A5FA"))
-                        : (saveCloseBtn.pressed ? "#382563EB" : (saveCloseBtn.hovered ? "#292563EB" : "#1C2563EB"))
-                    border.width: 1
-                    border.color: ctrl.darkTheme ? "#5560A5FA" : "#452563EB"
-
-                    Behavior on color { ColorAnimation { duration: 120 } }
-                }
-
-                contentItem: Text {
-                    id: saveCloseLabel
-                    text: saveCloseBtn.text
-                    typography: Typography.Body
-                    color: ctrl.darkTheme ? "#93C5FD" : "#1D4ED8"
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-            }
-            QQC.Button {
-                id: discardBtn
-                text: ctrl.strings["settings.unsaved.discard"] || "Discard"
-                implicitWidth: Math.max(discardLabel.implicitWidth + 28, 84)
-                implicitHeight: 32
-                hoverEnabled: true
-                onClicked: win.discardAndClose()
-
-                background: Rectangle {
-                    radius: Theme.currentTheme.appearance.buttonRadius
-                    color: ctrl.darkTheme
-                        ? (discardBtn.pressed ? "#38F87171" : (discardBtn.hovered ? "#2EF87171" : "#22F87171"))
-                        : (discardBtn.pressed ? "#36DC2626" : (discardBtn.hovered ? "#26DC2626" : "#18DC2626"))
-                    border.width: 1
-                    border.color: ctrl.darkTheme ? "#55F87171" : "#40DC2626"
-
-                    Behavior on color { ColorAnimation { duration: 120 } }
-                }
-
-                contentItem: Text {
-                    id: discardLabel
-                    text: discardBtn.text
-                    typography: Typography.Body
-                    color: ctrl.darkTheme ? "#FCA5A5" : "#B91C1C"
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-            }
-            Button {
-                text: ctrl.strings["settings.unsaved.cancel"] || "Cancel"
-                flat: true
-                onClicked: confirmDialog.close()
-            }
+        ListModel {
+            id: drawerModel
         }
-    }
 
-    // 外部编辑器修改检测弹窗（按需懒加载，关闭即销毁）
-    Loader {
-        id: externalChangeDialogLoader
-        active: false
-        sourceComponent: Dialog {
-            id: externalChangeDialog
+        // RinUI 原生 Windows 11 模态确认弹窗（柔和蓝/红按钮）
+        Dialog {
+            id: confirmDialog
             parent: Overlay.overlay
             anchors.centerIn: parent
+            title: ctrl.strings["settings.unsaved.title"] || ""
             modal: true
-            property var changedFiles: []
-            property bool hasDraft: false
-            property bool fromSave: false
 
-            title: ctrl.strings["settings.external.conflictTitle"] || "Configuration changed externally"
-
-            function openPrompt(files, draft, saving) {
-                changedFiles = files || []
-                hasDraft = Boolean(draft)
-                fromSave = Boolean(saving)
-                open()
-            }
-
-            onClosed: {
-                win._externalDialogOpen = false
-                externalChangeDialogLoader.active = false
-            }
-
-            ColumnLayout {
+            Text {
                 Layout.fillWidth: true
-                Layout.preferredWidth: 420
-                spacing: 8
-
-                Text {
-                    Layout.fillWidth: true
-                    typography: Typography.Body
-                    wrapMode: Text.Wrap
-                    color: Theme.currentTheme.colors.textSecondaryColor
-                    text: externalChangeDialog.hasDraft
-                        ? (ctrl.strings["settings.external.conflictDraftDesc"] || "Disk configuration was modified externally while you have unsaved changes. Choose how to proceed:")
-                        : (ctrl.strings["settings.external.conflictCleanDesc"] || "Disk configuration was modified externally. Reload from disk to apply the latest changes?")
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    typography: Typography.Caption
-                    wrapMode: Text.Wrap
-                    color: Theme.currentTheme.colors.textAccentColor
-                    text: (externalChangeDialog.changedFiles || []).join("\n")
-                }
+                typography: Typography.Body
+                wrapMode: Text.Wrap
+                color: Theme.currentTheme.colors.textSecondaryColor
+                text: ctrl.strings["settings.unsaved.desc"] || ""
             }
 
             footer: DialogButtonBox {
+                QQC.Button {
+                    id: saveCloseBtn
+                    text: ctrl.strings["settings.unsaved.saveClose"] || "Save & Close"
+                    implicitWidth: Math.max(saveCloseLabel.implicitWidth + 28, 92)
+                    implicitHeight: 32
+                    hoverEnabled: true
+                    onClicked: win.saveAndClose()
+
+                    background: Rectangle {
+                        radius: Theme.currentTheme.appearance.buttonRadius
+                        color: ctrl.darkTheme
+                            ? (saveCloseBtn.pressed ? "#3860A5FA" : (saveCloseBtn.hovered ? "#2E60A5FA" : "#2260A5FA"))
+                            : (saveCloseBtn.pressed ? "#382563EB" : (saveCloseBtn.hovered ? "#292563EB" : "#1C2563EB"))
+                        border.width: 1
+                        border.color: ctrl.darkTheme ? "#5560A5FA" : "#452563EB"
+
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                    }
+
+                    contentItem: Text {
+                        id: saveCloseLabel
+                        text: saveCloseBtn.text
+                        typography: Typography.Body
+                        color: ctrl.darkTheme ? "#93C5FD" : "#1D4ED8"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+                QQC.Button {
+                    id: discardBtn
+                    text: ctrl.strings["settings.unsaved.discard"] || "Discard"
+                    implicitWidth: Math.max(discardLabel.implicitWidth + 28, 84)
+                    implicitHeight: 32
+                    hoverEnabled: true
+                    onClicked: win.discardAndClose()
+
+                    background: Rectangle {
+                        radius: Theme.currentTheme.appearance.buttonRadius
+                        color: ctrl.darkTheme
+                            ? (discardBtn.pressed ? "#38F87171" : (discardBtn.hovered ? "#2EF87171" : "#22F87171"))
+                            : (discardBtn.pressed ? "#36DC2626" : (discardBtn.hovered ? "#26DC2626" : "#18DC2626"))
+                        border.width: 1
+                        border.color: ctrl.darkTheme ? "#55F87171" : "#40DC2626"
+
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                    }
+
+                    contentItem: Text {
+                        id: discardLabel
+                        text: discardBtn.text
+                        typography: Typography.Body
+                        color: ctrl.darkTheme ? "#FCA5A5" : "#B91C1C"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
                 Button {
-                    highlighted: !externalChangeDialog.hasDraft
-                    text: externalChangeDialog.hasDraft
-                        ? (ctrl.strings["settings.external.reloadDiscard"] || "Reload (discard draft)")
-                        : (ctrl.strings["settings.external.reload"] || "Reload from disk")
-                    onClicked: {
-                        externalChangeDialog.accept()
-                        if (ctrl.reloadFromDisk()) {
-                            win.refreshRows()
-                            win.showToast(
-                                "success",
-                                ctrl.strings["settings.external.reloaded"] || "Reloaded from disk",
-                                "",
-                                2000
-                            )
+                    text: ctrl.strings["settings.unsaved.cancel"] || "Cancel"
+                    flat: true
+                    onClicked: confirmDialog.close()
+                }
+            }
+        }
+
+        // 外部编辑器修改检测弹窗（按需懒加载，关闭即销毁）
+        Loader {
+            id: externalChangeDialogLoader
+            active: false
+            sourceComponent: Dialog {
+                id: externalChangeDialog
+                parent: Overlay.overlay
+                anchors.centerIn: parent
+                modal: true
+                property var changedFiles: []
+                property bool hasDraft: false
+                property bool fromSave: false
+
+                title: ctrl.strings["settings.external.conflictTitle"] || "Configuration changed externally"
+
+                function openPrompt(files, draft, saving) {
+                    changedFiles = files || []
+                    hasDraft = Boolean(draft)
+                    fromSave = Boolean(saving)
+                    open()
+                }
+
+                onClosed: {
+                    win._externalDialogOpen = false
+                    externalChangeDialogLoader.active = false
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 420
+                    spacing: 8
+
+                    Text {
+                        Layout.fillWidth: true
+                        typography: Typography.Body
+                        wrapMode: Text.Wrap
+                        color: Theme.currentTheme.colors.textSecondaryColor
+                        text: externalChangeDialog.hasDraft
+                            ? (ctrl.strings["settings.external.conflictDraftDesc"] || "Disk configuration was modified externally while you have unsaved changes. Choose how to proceed:")
+                            : (ctrl.strings["settings.external.conflictCleanDesc"] || "Disk configuration was modified externally. Reload from disk to apply the latest changes?")
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        typography: Typography.Caption
+                        wrapMode: Text.Wrap
+                        color: Theme.currentTheme.colors.textAccentColor
+                        text: (externalChangeDialog.changedFiles || []).join("\n")
+                    }
+                }
+
+                footer: DialogButtonBox {
+                    Button {
+                        highlighted: !externalChangeDialog.hasDraft
+                        text: externalChangeDialog.hasDraft
+                            ? (ctrl.strings["settings.external.reloadDiscard"] || "Reload (discard draft)")
+                            : (ctrl.strings["settings.external.reload"] || "Reload from disk")
+                        onClicked: {
+                            externalChangeDialog.accept()
+                            if (ctrl.reloadFromDisk()) {
+                                win.refreshRows()
+                                win.showToast(
+                                    "success",
+                                    ctrl.strings["settings.external.reloaded"] || "Reloaded from disk",
+                                    "",
+                                    2000
+                                )
+                            }
                         }
                     }
-                }
 
-                Button {
-                    visible: externalChangeDialog.hasDraft
-                    highlighted: true
-                    text: ctrl.strings["settings.external.overwriteDisk"] || "Keep draft & overwrite disk"
-                    onClicked: {
-                        externalChangeDialog.accept()
-                        win.forceSaveSettings()
+                    Button {
+                        visible: externalChangeDialog.hasDraft
+                        highlighted: true
+                        text: ctrl.strings["settings.external.overwriteDisk"] || "Keep draft & overwrite disk"
+                        onClicked: {
+                            externalChangeDialog.accept()
+                            win.forceSaveSettings()
+                        }
                     }
-                }
 
-                Button {
-                    flat: true
-                    text: ctrl.strings["settings.unsaved.cancel"] || "Cancel"
-                    onClicked: externalChangeDialog.reject()
+                    Button {
+                        flat: true
+                        text: ctrl.strings["settings.unsaved.cancel"] || "Cancel"
+                        onClicked: externalChangeDialog.reject()
+                    }
                 }
             }
         }

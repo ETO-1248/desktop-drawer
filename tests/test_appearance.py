@@ -133,7 +133,10 @@ class AppearanceTests(unittest.TestCase):
         card_qml = (_QML_ROOT / "CardShell.qml").read_text(encoding="utf-8")
         theme_qml = (_QML_ROOT / "UiTheme.qml").read_text(encoding="utf-8")
 
-        # 外观项位于时间与校时下方，且总控使用 O(1) 页面缓存池
+        # 外观项位于时间与校时下方，且总控使用 FluentWindowBase + fastShell(anchors.fill: parent) + O(1) 页面缓存池
+        self.assertIn("FluentWindowBase {", settings_qml)
+        self.assertNotIn("anchors.fill: navigationView", settings_qml)
+        self.assertIn("id: fastShell", settings_qml)
         self.assertIn("appearancePageUrl", settings_qml)
         self.assertLess(settings_qml.index("timeSyncPageUrl"), settings_qml.index("appearancePageUrl"))
         self.assertIn("CachedPageSlot", settings_qml)
@@ -160,7 +163,8 @@ class AppearanceTests(unittest.TestCase):
         self.assertNotIn("colorWheelCanvas", appearance_qml)
         self.assertNotIn("setZOrderMode", appearance_qml)
 
-        # 抽屉背景图必须使用圆角蒙版；UiTheme 必须具备感知亮度自动深浅字色
+        # 抽屉背景图必须使用 layer 纹理源 + 圆角蒙版；UiTheme 必须具备感知亮度自动深浅字色
+        self.assertIn("cardBgSource", card_qml)
         self.assertIn("cardBgMask", card_qml)
         self.assertIn("MultiEffect", card_qml)
         self.assertIn("surfaceDark", theme_qml)

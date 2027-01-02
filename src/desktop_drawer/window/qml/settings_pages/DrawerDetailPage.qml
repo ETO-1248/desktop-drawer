@@ -110,10 +110,8 @@ FluentPage {
 
     readonly property bool moduleLoaderReady: visible && targetCardId !== ""
 
-    // 页面离开栈时立即卸载模块设置子树，避免旧页面控件与离屏纹理滞留内存
+    // 页面卸载时清理模块设置子树，避免旧页面控件与离屏纹理滞留内存
     StackView.onRemoved: {
-        moduleLoaderDelay.stop()
-        page.moduleLoaderReady = false
         moduleSettingsLoader.active = false
         moduleSettingsLoader.source = ""
     }
