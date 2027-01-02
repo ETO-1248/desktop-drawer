@@ -398,8 +398,10 @@ FluentWindowBase {
             Qt.callLater(function() {
                 win.suppressPageToast = false
                 ctrl.checkExternalChanges()
+                prewarmTimer.restart()
             })
         } else {
+            prewarmTimer.stop()
             suppressPageToast = true
             reclaimTimer.restart()
         }
@@ -508,7 +510,7 @@ FluentWindowBase {
         }
     }
 
-    // 单页缓存槽内联组件（O(1) 缓存 + 旧页柔和淡出 / 新页 Win11 上浮淡入双过渡，零闪帧、零重建）
+    // 单页缓存槽内联组件（O(1) 缓存 + 动画期间临时启用单纹理 GPU 合成，结束后关闭保持 HiDPI 锐利字体）
     component CachedPageSlot: Loader {
         id: slot
         property string routeKey: ""
@@ -519,58 +521,62 @@ FluentWindowBase {
         anchors.fill: parent
         asynchronous: true
         active: Boolean(win.visitedRoutes && win.visitedRoutes[routeKey])
-        visible: status === Loader.Ready && (isCurrent || opacity > 0.01)
+        visible: readyToShow
         enabled: readyToShow
-        z: isCurrent ? 2 : 1
-        opacity: readyToShow ? 1.0 : 0.0
+        opacity: 1.0
+
+        // 仅在 180ms 入场动画期间启用单纹理离屏合成，避免逐节点透明度重绘造成的卡顿，结束后自动关闭保证文字清晰
+        layer.enabled: enterAnim.running
+        layer.smooth: true
 
         transform: Translate {
             id: pageSlide
             y: 0
         }
 
-        // 旧页面 120ms 柔和淡出，新页面 210ms 顺滑淡入，消除硬切生硬感
-        Behavior on opacity {
+        ParallelAnimation {
+            id: enterAnim
             NumberAnimation {
-                duration: slot.readyToShow ? 210 : 120
-                easing.type: slot.readyToShow ? Easing.OutCubic : Easing.InQuad
+                target: pageSlide
+                property: "y"
+                from: 18
+                to: 0
+                duration: 180
+                easing.type: Easing.OutCubic
             }
-        }
-
-        NumberAnimation {
-            id: slideEnterAnim
-            target: pageSlide
-            property: "y"
-            from: 32
-            to: 0
-            duration: 240
-            easing.type: Easing.OutQuint
+            NumberAnimation {
+                target: slot
+                property: "opacity"
+                from: 0.0
+                to: 1.0
+                duration: 150
+                easing.type: Easing.OutQuad
+            }
         }
 
         function playEnter() {
             if (!readyToShow)
                 return
-            slideEnterAnim.stop()
-            pageSlide.y = 32
-            slideEnterAnim.start()
+            enterAnim.stop()
+            pageSlide.y = 18
+            slot.opacity = 0.0
+            enterAnim.start()
         }
 
         onReadyToShowChanged: {
             if (readyToShow) {
                 playEnter()
             } else {
-                slideEnterAnim.stop()
+                enterAnim.stop()
                 pageSlide.y = 0
+                slot.opacity = 1.0
             }
         }
 
         // 复用同一 DrawerDetailPage 切换不同抽屉时同样播放柔和上浮淡入
         onAnimTokenChanged: {
-            if (readyToShow && animToken !== "") {
-                opacity = 0.0
-                opacity = Qt.binding(function() { return slot.readyToShow ? 1.0 : 0.0 })
+            if (readyToShow && animToken !== "")
                 playEnter()
-            }
         }
     }
 
@@ -823,6 +829,28 @@ FluentWindowBase {
                     "",
                     2600
                 )
+            }
+        }
+
+        // 窗口打开后按 120ms 间隔在后台依次预热其余顶层页面，确保首次点击任意选项卡同样 0 卡顿、60fps 丝滑入场
+        Timer {
+            id: prewarmTimer
+            interval: 120
+            repeat: true
+            property var queue: ["plugins", "time", "appearance", "general", "about"]
+            onTriggered: {
+                if (!win.visible) {
+                    stop()
+                    return
+                }
+                for (let i = 0; i < queue.length; ++i) {
+                    const key = queue[i]
+                    if (!win.visitedRoutes || !win.visitedRoutes[key]) {
+                        win._markVisited(key)
+                        return
+                    }
+                }
+                stop()
             }
         }
 
