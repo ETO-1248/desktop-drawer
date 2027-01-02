@@ -133,13 +133,10 @@ class AppearanceTests(unittest.TestCase):
         card_qml = (_QML_ROOT / "CardShell.qml").read_text(encoding="utf-8")
         theme_qml = (_QML_ROOT / "UiTheme.qml").read_text(encoding="utf-8")
 
-        # 外观项位于时间与校时下方，且总控使用 FluentWindowBase + fastShell(anchors.fill: parent) + O(1) 页面缓存池
-        self.assertIn("FluentWindowBase {", settings_qml)
-        self.assertNotIn("anchors.fill: navigationView", settings_qml)
-        self.assertIn("id: fastShell", settings_qml)
+        # 外观项位于时间与校时下方，总控保持原生 RinUI FluentWindow 导航
+        self.assertIn("FluentWindow {", settings_qml)
         self.assertIn("appearancePageUrl", settings_qml)
         self.assertLess(settings_qml.index("timeSyncPageUrl"), settings_qml.index("appearancePageUrl"))
-        self.assertIn("CachedPageSlot", settings_qml)
 
         # 通用页和外观页都提供语言入口；通用页包含打开日志文件夹按钮
         self.assertIn("ctrl.setLanguage", general_qml)

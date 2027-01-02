@@ -457,7 +457,7 @@ class FourLocaleParityTest(unittest.TestCase):
         self.assertIn("moduleSettingsLoader.active = false", detail_qml)
 
         settings_win_qml = (_SRC_ROOT / "window" / "qml" / "SettingsWindow.qml").read_text(encoding="utf-8")
-        self.assertIn("settingsHost.reclaimMemory(true)", settings_win_qml)
+        self.assertIn("settingsHost.reclaimMemory(fullReclaim)", settings_win_qml)
         self.assertIn("reclaimTimer.restart()", settings_win_qml)
 
         settings_dialog_py = (_SRC_ROOT / "window" / "settings_dialog.py").read_text(encoding="utf-8")
