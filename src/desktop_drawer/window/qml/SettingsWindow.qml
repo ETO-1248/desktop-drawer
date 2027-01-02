@@ -430,6 +430,8 @@ FluentWindow {
         }
     }
 
+    property double _lastPageCheckMs: 0
+
     // 防打扰未保存提示：本轮修改中首次切换离开页面时温和提醒 1 次，之后不再重复打扰（关闭时仍有安全确认弹窗）
     Connections {
         target: navigationView
@@ -451,11 +453,15 @@ FluentWindow {
             }
             win.lastVisitedPage = nextPage
             if (win.visible) {
-                ctrl.checkExternalChanges()
+                const nowMs = Date.now()
+                if (nowMs - win._lastPageCheckMs >= 2500) {
+                    win._lastPageCheckMs = nowMs
+                    Qt.callLater(function() { ctrl.checkExternalChanges() })
+                }
             }
-            // 等 333ms 切页过渡动画结束后回收被替换的旧页面，避免连续切换抽屉时内存堆积
+            // 连续快速点击侧栏时延后 GC 回收，避免在切页动画期间触发停顿
             reclaimTimer.fullReclaim = false
-            reclaimTimer.interval = 480
+            reclaimTimer.interval = 1800
             reclaimTimer.restart()
         }
     }

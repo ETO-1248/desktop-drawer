@@ -252,6 +252,13 @@ class PluginInstallerTests(unittest.TestCase):
                 self.assertFalse(ctrl.safePluginLoading)
                 self.assertTrue(ctrl.commitSave())
                 self.assertFalse(host.load_settings().get("safe_plugin_loading", True))
+
+                # 热重载第三方插件：原地修改 plugin.py 名称后无需重启即生效
+                self.assertFalse(ctrl.reloadThirdPartyPlugin("clock"))
+                _write_plugin(plugin_dir, plugin_id="toggle_plug", name="热重载后的插件")
+                self.assertTrue(ctrl.reloadThirdPartyPlugin("toggle_plug"))
+                reloaded_card = {c["id"]: c for c in ctrl.cards}["toggle_plug"]
+                self.assertEqual(reloaded_card["title"], "热重载后的插件")
             finally:
                 ctrl.dispose()
 

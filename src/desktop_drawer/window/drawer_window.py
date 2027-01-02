@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 import logging
 from pathlib import Path
+import sys
 import threading
 from typing import Any
 
@@ -1766,6 +1767,55 @@ class DrawerUiController(QObject):
 
         name = self._third_party_catalog.get(cid, {}).get("name") or cid
         self.pluginOperationFinished.emit(True, f"已启用插件「{name}」")
+        return True
+
+    @Slot(str, result=bool)
+    def reloadThirdPartyPlugin(self, plugin_id: str) -> bool:
+        """热重载指定第三方插件（清理旧模块缓存、重建容器与视图，无需重启主程序）。"""
+        if self._host is None:
+            return False
+        cid = str(plugin_id or "").strip()
+        official_ids = {card_id for card_id, *_rest in _DEFAULT_CARDS}
+        if not cid or cid in official_ids:
+            self.pluginOperationFinished.emit(False, "官方内置模块不支持热重载")
+            return False
+
+        # 清理该插件目录下已缓存的 Python 模块，确保修改后的代码被重新导入
+        plugin_root = (self._host.third_party_plugin_dir / cid).resolve()
+        for mod_name, mod_obj in list(sys.modules.items()):
+            mod_file = getattr(mod_obj, "__file__", None)
+            if not mod_file:
+                continue
+            try:
+                if Path(mod_file).resolve().is_relative_to(plugin_root):
+                    sys.modules.pop(mod_name, None)
+            except OSError:
+                continue
+
+        container = self._containers.pop(cid, None)
+        if container is not None:
+            container.dispose()
+        self._content_views.pop(cid, None)
+        self._settings_views.pop(cid, None)
+
+        mounted = self._mount_single_third_party_plugin(cid)
+        if not mounted:
+            self._cards = [card for card in self._cards if card["id"] != cid]
+            if self._safe_plugin_loading:
+                self._disabled_plugins.add(cid)
+                self._persist_disabled_plugins()
+            self._emit_cards()
+            self.pluginsChanged.emit()
+            msg = (
+                f"热重载插件「{cid}」失败，已通过安全加载自动禁用"
+                if self._safe_plugin_loading
+                else f"热重载插件「{cid}」失败，请检查日志"
+            )
+            self.pluginOperationFinished.emit(False, msg)
+            return False
+
+        name = self._third_party_catalog.get(cid, {}).get("name") or cid
+        self.pluginOperationFinished.emit(True, f"已热重载插件「{name}」")
         return True
 
     @Slot(str, result=bool)

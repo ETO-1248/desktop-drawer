@@ -218,6 +218,30 @@ def _http_get_github_json(url: str, timeout: float = 6.0) -> Any:
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _pick_latest_release(releases: Any) -> tuple[str, str] | None:
+    """从 GitHub Releases 列表（含 Pre-release，排除 draft）或单个 Release 对象中选出最高版本。"""
+    if isinstance(releases, dict):
+        items = [releases]
+    elif isinstance(releases, list):
+        items = releases
+    else:
+        return None
+    best_tuple: tuple[tuple[int, ...], int, int] | None = None
+    best_pair: tuple[str, str] | None = None
+    for rel in items:
+        if not isinstance(rel, dict) or rel.get("draft"):
+            continue
+        tag = str(rel.get("tag_name") or "").strip()
+        if not tag:
+            continue
+        ver_tuple = _parse_semver_tuple(tag)
+        if best_tuple is None or ver_tuple > best_tuple:
+            best_tuple = ver_tuple
+            html_url = str(rel.get("html_url") or GITHUB_RELEASES_URL).strip()
+            best_pair = (tag, html_url)
+    return best_pair
+
+
 def check_github_updates(
     *,
     channel: str = "release",
@@ -225,17 +249,17 @@ def check_github_updates(
     current_commit: str = "",
     timeout: float = 6.0,
 ) -> dict[str, Any]:
-    """检查 GitHub 最新发行版或 main 分支最新提交。"""
+    """检查 GitHub 最新发行版（含 alpha/beta/rc 预发行版）或 main 分支最新提交。"""
     ch = "main" if str(channel).strip().lower() == "main" else "release"
     if ch == "release":
         try:
-            rel = _http_get_github_json(
-                f"https://api.github.com/repos/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/releases/latest",
+            releases = _http_get_github_json(
+                f"https://api.github.com/repos/{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}/releases?per_page=20",
                 timeout=timeout,
             )
-            tag = str(rel.get("tag_name") or "").strip()
-            html_url = str(rel.get("html_url") or GITHUB_RELEASES_URL).strip()
-            if tag:
+            picked = _pick_latest_release(releases)
+            if picked is not None:
+                tag, html_url = picked
                 has_update = _parse_semver_tuple(tag) > _parse_semver_tuple(current_version)
                 return {
                     "ok": True,
@@ -245,7 +269,7 @@ def check_github_updates(
                     "url": html_url,
                 }
         except Exception:
-            # 仓库暂无正式 Release 时自动回退到 main 最新提交比对
+            # 仓库暂无任何 Release 时自动回退到 main 最新提交比对
             pass
 
     commit_info = _http_get_github_json(

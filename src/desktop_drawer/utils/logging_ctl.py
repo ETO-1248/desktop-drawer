@@ -49,11 +49,14 @@ def configure_logging(logs_root: Path, *, disabled: bool = False) -> None:
             backupCount=3,
             encoding="utf-8",
         )
+        handler.setLevel(logging.INFO)
         setattr(handler, _HANDLER_ATTR, True)
         handler.setFormatter(
             logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
         )
         pkg_logger.addHandler(handler)
+        pkg_logger.info("DeskDrawer 日志已启用: %s", log_path)
+        handler.flush()
     except OSError:
         pass
 
@@ -98,7 +101,7 @@ def is_known_rinui_noise(message: str) -> bool:
 
 
 def install_rinui_noise_filter() -> bool:
-    """安装轻量 Qt 消息过滤器屏蔽已知 RinUI 0.5.0 内部噪音（设 DESKDRAWER_SHOW_RINUI_WARNINGS=1 可关闭）。"""
+    """安装轻量 Qt 消息过滤器：屏蔽已知 RinUI 0.5 噪音，并将真实 Qt/QML 告警写入日志文件。"""
     import os
     import sys
 
@@ -107,12 +110,22 @@ def install_rinui_noise_filter() -> bool:
     try:
         from PySide6.QtCore import QtMsgType, qInstallMessageHandler
 
+        qt_logger = logging.getLogger("desktop_drawer.qt")
+
         def _handler(msg_type: Any, _context: Any, message: str) -> None:
             if msg_type in (QtMsgType.QtDebugMsg, QtMsgType.QtInfoMsg, QtMsgType.QtWarningMsg):
                 if is_known_rinui_noise(message):
                     return
             try:
-                sys.stderr.write(f"{message}\n")
+                if msg_type in (QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
+                    qt_logger.error("%s", message)
+                elif msg_type == QtMsgType.QtWarningMsg:
+                    qt_logger.warning("%s", message)
+            except Exception:
+                pass
+            try:
+                if sys.stderr is not None:
+                    sys.stderr.write(f"{message}\n")
             except Exception:
                 pass
 

@@ -214,6 +214,18 @@ FluentPage {
 
                 ToolButton {
                     flat: true
+                    enabled: pluginEnabled
+                    icon.name: "ic_fluent_arrow_clockwise_20_regular"
+                    onClicked: {
+                        if (ctrl.reloadThirdPartyPlugin(modelData.id)) {
+                            if (typeof settingsHost !== "undefined" && settingsHost)
+                                settingsHost.reclaimMemory(false)
+                        }
+                    }
+                }
+
+                ToolButton {
+                    flat: true
                     icon.name: "ic_fluent_delete_20_regular"
                     onClicked: {
                         page.pendingUninstallId = modelData.id

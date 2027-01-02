@@ -108,20 +108,35 @@ FluentPage {
         }
     ]
 
+    property bool moduleLoaderReady: false
+
+    Timer {
+        id: moduleLoaderDelay
+        interval: 45
+        repeat: false
+        running: true
+        onTriggered: page.moduleLoaderReady = true
+    }
+
     // 页面离开栈时立即卸载模块设置子树，避免旧页面控件与离屏纹理滞留内存
     StackView.onRemoved: {
+        moduleLoaderDelay.stop()
+        page.moduleLoaderReady = false
         moduleSettingsLoader.active = false
         moduleSettingsLoader.source = ""
     }
 
-    // 独立模块自提供的总控设置页片段（异步加载，避免切页时同步编译数百行 QML 造成主线程卡顿）
+    // 独立模块自提供的总控设置页片段（延迟 45ms 异步加载，确保侧栏高亮与标题切换瞬时响应）
     Loader {
         id: moduleSettingsLoader
         Layout.fillWidth: true
         asynchronous: true
-        active: page.moduleSettingsUrl !== ""
+        active: page.moduleLoaderReady && page.moduleSettingsUrl !== ""
         visible: status === Loader.Ready
+        opacity: status === Loader.Ready ? 1.0 : 0.0
         source: page.moduleSettingsUrl
+
+        Behavior on opacity { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
 
         onLoaded: {
             if (item) {
