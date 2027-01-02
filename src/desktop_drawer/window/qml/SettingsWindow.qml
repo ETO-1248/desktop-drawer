@@ -508,64 +508,69 @@ FluentWindowBase {
         }
     }
 
-    // 单页缓存槽内联组件（O(1) 缓存 + GPU 合成 Win11 上浮淡入动画，零销毁重建）
+    // 单页缓存槽内联组件（O(1) 缓存 + 旧页柔和淡出 / 新页 Win11 上浮淡入双过渡，零闪帧、零重建）
     component CachedPageSlot: Loader {
         id: slot
         property string routeKey: ""
         property string animToken: ""
         readonly property bool isCurrent: win.currentRoute === routeKey
+        readonly property bool readyToShow: isCurrent && status === Loader.Ready
 
         anchors.fill: parent
         asynchronous: true
         active: Boolean(win.visitedRoutes && win.visitedRoutes[routeKey])
-        visible: isCurrent && status === Loader.Ready
-        enabled: visible
-        opacity: visible ? 1.0 : 0.0
+        visible: status === Loader.Ready && (isCurrent || opacity > 0.01)
+        enabled: readyToShow
+        z: isCurrent ? 2 : 1
+        opacity: readyToShow ? 1.0 : 0.0
 
         transform: Translate {
             id: pageSlide
             y: 0
         }
 
-        ParallelAnimation {
-            id: enterAnim
+        // 旧页面 120ms 柔和淡出，新页面 210ms 顺滑淡入，消除硬切生硬感
+        Behavior on opacity {
             NumberAnimation {
-                target: pageSlide
-                property: "y"
-                from: 24
-                to: 0
-                duration: 190
-                easing.type: Easing.OutCubic
+                duration: slot.readyToShow ? 210 : 120
+                easing.type: slot.readyToShow ? Easing.OutCubic : Easing.InQuad
             }
-            NumberAnimation {
-                target: slot
-                property: "opacity"
-                from: 0.0
-                to: 1.0
-                duration: 160
-                easing.type: Easing.OutQuad
-            }
+        }
+
+        NumberAnimation {
+            id: slideEnterAnim
+            target: pageSlide
+            property: "y"
+            from: 32
+            to: 0
+            duration: 240
+            easing.type: Easing.OutQuint
         }
 
         function playEnter() {
-            if (!isCurrent || status !== Loader.Ready)
+            if (!readyToShow)
                 return
-            enterAnim.restart()
+            slideEnterAnim.stop()
+            pageSlide.y = 32
+            slideEnterAnim.start()
         }
 
-        onIsCurrentChanged: {
-            if (isCurrent && status === Loader.Ready)
+        onReadyToShowChanged: {
+            if (readyToShow) {
                 playEnter()
-            else if (!isCurrent)
-                enterAnim.stop()
+            } else {
+                slideEnterAnim.stop()
+                pageSlide.y = 0
+            }
         }
-        onStatusChanged: {
-            if (status === Loader.Ready && isCurrent)
-                playEnter()
-        }
+
+        // 复用同一 DrawerDetailPage 切换不同抽屉时同样播放柔和上浮淡入
         onAnimTokenChanged: {
-            if (isCurrent && status === Loader.Ready && animToken !== "")
+            if (readyToShow && animToken !== "") {
+                opacity = 0.0
+                opacity = Qt.binding(function() { return slot.readyToShow ? 1.0 : 0.0 })
                 playEnter()
+            }
         }
     }
 
