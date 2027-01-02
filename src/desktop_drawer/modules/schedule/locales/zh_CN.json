@@ -18,7 +18,7 @@
   "schedule.day.sun": "星期日",
   "schedule.settings.profileSection": "课表与日历导入",
   "schedule.settings.profileTitle": "课表档案",
-  "schedule.settings.summary": "{plans} 个课表 · {subjects} 个科目",
+  "schedule.settings.summary": "{plans} 个课表 · {subjects} 个科目 · 支持 CSES (.yaml / .yml / .json)、ClassIsland (.json)、.ics",
   "schedule.settings.importBtn": "导入课表",
   "schedule.settings.exportBtn": "导出 CSES (.yaml)",
   "schedule.settings.importDialogTitle": "导入 CSES (.yaml/.yml) / ClassIsland / 日历文件",

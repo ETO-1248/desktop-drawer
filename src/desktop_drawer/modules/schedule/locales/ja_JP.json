@@ -18,7 +18,7 @@
   "schedule.day.sun": "日曜日",
   "schedule.settings.profileSection": "時間割とカレンダー読み込み",
   "schedule.settings.profileTitle": "時間割プロファイル",
-  "schedule.settings.summary": "{plans} 件の時間割 · {subjects} 科目",
+  "schedule.settings.summary": "{plans} 件の時間割 · {subjects} 科目 · 対応形式: CSES (.yaml / .yml / .json) / ClassIsland (.json) / .ics",
   "schedule.settings.importBtn": "時間割を読み込む",
   "schedule.settings.exportBtn": "CSES (.yaml) 書き出し",
   "schedule.settings.importDialogTitle": "CSES (.yaml/.yml) / ClassIsland / ICS ファイルを読み込む",

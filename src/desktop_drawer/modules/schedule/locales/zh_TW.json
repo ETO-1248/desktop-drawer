@@ -18,7 +18,7 @@
   "schedule.day.sun": "星期日",
   "schedule.settings.profileSection": "課表與行事曆匯入",
   "schedule.settings.profileTitle": "課表檔案",
-  "schedule.settings.summary": "{plans} 個課表 · {subjects} 個科目",
+  "schedule.settings.summary": "{plans} 個課表 · {subjects} 個科目 · 支援 CSES (.yaml / .yml / .json)、ClassIsland (.json)、.ics",
   "schedule.settings.importBtn": "匯入課表",
   "schedule.settings.exportBtn": "匯出 CSES (.yaml)",
   "schedule.settings.importDialogTitle": "匯入 CSES (.yaml/.yml) / ClassIsland / 行事曆檔案",

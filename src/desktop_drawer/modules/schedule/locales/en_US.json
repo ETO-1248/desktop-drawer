@@ -18,7 +18,7 @@
   "schedule.day.sun": "Sunday",
   "schedule.settings.profileSection": "Timetable & Calendar",
   "schedule.settings.profileTitle": "Timetable Profile",
-  "schedule.settings.summary": "{plans} plans · {subjects} subjects",
+  "schedule.settings.summary": "{plans} plans · {subjects} subjects · Supports CSES (.yaml / .yml / .json), ClassIsland (.json), .ics",
   "schedule.settings.importBtn": "Import Timetable",
   "schedule.settings.exportBtn": "Export CSES (.yaml)",
   "schedule.settings.importDialogTitle": "Import CSES (.yaml/.yml) / ClassIsland / iCalendar File",
