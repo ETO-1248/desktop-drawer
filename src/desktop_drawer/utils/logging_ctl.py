@@ -1,14 +1,45 @@
-"""DeskDrawer 日志启停与清理控制。"""
+"""DeskDrawer 日志启停、按日分文件轮转与清理控制。"""
 
 from __future__ import annotations
 
+from datetime import datetime
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
 _HANDLER_ATTR = "_deskdrawer_file_handler"
-_LOG_FILENAME = "deskdrawer.log"
+_MAX_BYTES = 1 * 1024 * 1024
+_BACKUP_COUNT = 5
+_MAX_LOG_FILES = 30
+
+
+def _dated_log_names(today: str | None = None) -> tuple[str, str]:
+    stamp = today or datetime.now().strftime("%Y-%m-%d")
+    return f"deskdrawer_{stamp}.log", f"errors_{stamp}.log"
+
+
+def current_log_paths(logs_root: Path) -> tuple[Path, Path]:
+    """返回当日主日志与告警/错误日志路径。"""
+    main_name, err_name = _dated_log_names()
+    return logs_root / main_name, logs_root / err_name
+
+
+def _prune_old_logs(logs_root: Path, max_files: int = _MAX_LOG_FILES) -> None:
+    if not logs_root.is_dir():
+        return
+    files = [
+        p for p in logs_root.iterdir()
+        if p.is_file() and (p.suffix == ".log" or ".log." in p.name)
+    ]
+    if len(files) <= max_files:
+        return
+    files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    for stale in files[max_files:]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
 
 
 def _detach_file_handlers(root_logger: logging.Logger) -> None:
@@ -29,9 +60,11 @@ def close_logging() -> None:
 
 
 def configure_logging(logs_root: Path, *, disabled: bool = False) -> None:
-    """配置或禁用 DeskDrawer 文件日志。
+    """配置或禁用 DeskDrawer 按日分文件日志。
 
-    当 ``disabled=True`` 时移除文件句柄并禁止生成新的日志文件。
+    - 主日志：``deskdrawer_YYYY-MM-DD.log``（INFO 及以上，单文件上限 1MB 自动轮转）
+    - 错误日志：``errors_YYYY-MM-DD.log``（WARNING 及以上，单文件上限 1MB 自动轮转）
+    - 当 ``disabled=True`` 时移除文件句柄并禁止生成新的日志文件。
     """
     pkg_logger = logging.getLogger("desktop_drawer")
     _detach_file_handlers(pkg_logger)
@@ -42,21 +75,34 @@ def configure_logging(logs_root: Path, *, disabled: bool = False) -> None:
     pkg_logger.setLevel(logging.INFO)
     try:
         logs_root.mkdir(parents=True, exist_ok=True)
-        log_path = logs_root / _LOG_FILENAME
-        handler = RotatingFileHandler(
-            log_path,
-            maxBytes=2 * 1024 * 1024,
-            backupCount=3,
+        _prune_old_logs(logs_root)
+        main_path, err_path = current_log_paths(logs_root)
+        formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+
+        main_handler = RotatingFileHandler(
+            main_path,
+            maxBytes=_MAX_BYTES,
+            backupCount=_BACKUP_COUNT,
             encoding="utf-8",
         )
-        handler.setLevel(logging.INFO)
-        setattr(handler, _HANDLER_ATTR, True)
-        handler.setFormatter(
-            logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+        main_handler.setLevel(logging.INFO)
+        setattr(main_handler, _HANDLER_ATTR, True)
+        main_handler.setFormatter(formatter)
+        pkg_logger.addHandler(main_handler)
+
+        err_handler = RotatingFileHandler(
+            err_path,
+            maxBytes=_MAX_BYTES,
+            backupCount=_BACKUP_COUNT,
+            encoding="utf-8",
         )
-        pkg_logger.addHandler(handler)
-        pkg_logger.info("DeskDrawer 日志已启用: %s", log_path)
-        handler.flush()
+        err_handler.setLevel(logging.WARNING)
+        setattr(err_handler, _HANDLER_ATTR, True)
+        err_handler.setFormatter(formatter)
+        pkg_logger.addHandler(err_handler)
+
+        pkg_logger.info("DeskDrawer 日志已启用: %s", main_path)
+        main_handler.flush()
     except OSError:
         pass
 

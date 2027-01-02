@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import RinUI as Rin
 
 Item {
@@ -169,21 +170,52 @@ Item {
             Behavior on color { ColorAnimation { duration: 150 } }
             Behavior on border.color { ColorAnimation { duration: 150 } }
 
-            // 可选抽屉背景图片（配合透明度与柔光可读性遮罩）
-            Image {
-                id: cardBgImage
+            // 可选抽屉背景图片（使用 layer 纹理源 + 圆角蒙版严格贴合抽屉圆角，配合透明度与可读性遮罩）
+            Item {
+                id: cardBgContainer
                 visible: root.backgroundImageUrl !== "" && !root.hiddenCard
                 anchors.fill: parent
                 anchors.margins: 1
-                source: visible ? root.backgroundImageUrl : ""
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                cache: false
-                opacity: root.colors ? root.colors.drawerOpacity : 0.92
+
+                Item {
+                    id: cardBgSource
+                    anchors.fill: parent
+                    visible: false
+                    layer.enabled: cardBgContainer.visible && cardBgImage.status === Image.Ready
+
+                    Image {
+                        id: cardBgImage
+                        anchors.fill: parent
+                        source: cardBgContainer.visible ? root.backgroundImageUrl : ""
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: false
+                    }
+                }
+
+                Rectangle {
+                    id: cardBgMask
+                    anchors.fill: parent
+                    radius: Math.max(0, card.radius - 1)
+                    color: "#FFFFFF"
+                    visible: false
+                    layer.enabled: cardBgContainer.visible && cardBgImage.status === Image.Ready
+                }
+
+                MultiEffect {
+                    anchors.fill: parent
+                    source: cardBgSource
+                    maskEnabled: true
+                    maskSource: cardBgMask
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
+                    opacity: root.colors ? root.colors.drawerOpacity : 0.92
+                    visible: cardBgImage.status === Image.Ready
+                }
             }
 
             Rectangle {
-                visible: cardBgImage.visible && cardBgImage.status === Image.Ready
+                visible: cardBgContainer.visible && cardBgImage.status === Image.Ready
                 anchors.fill: parent
                 anchors.margins: 1
                 radius: Math.max(0, card.radius - 1)

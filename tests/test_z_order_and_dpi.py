@@ -173,7 +173,8 @@ class ZOrderAndDpiTests(unittest.TestCase):
 
             ctrl2 = DrawerUiController(host)
             try:
-                self.assertEqual(ctrl2.zOrderMode, "top")
+                # 窗口层级默认固定为最底层（background），显示器选择持久恢复
+                self.assertEqual(ctrl2.zOrderMode, "background")
                 self.assertEqual(ctrl2.targetScreen, "HDMI-1")
             finally:
                 ctrl2.dispose()
