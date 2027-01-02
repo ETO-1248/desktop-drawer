@@ -225,3 +225,5 @@ __marimo__/
 # DeskDrawer runtime user data
 data/modules/launcher/shortcuts/
 logs/
+
+data/backgrounds/

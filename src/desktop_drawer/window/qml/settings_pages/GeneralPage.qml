@@ -38,14 +38,14 @@ FluentPage {
         }
     ]
 
-    // 分组 1：外观与语言
+    // 分组 1：语言（外观设置已拆分至独立「外观」页面）
     Column {
         Layout.fillWidth: true
         spacing: 4
 
         Text {
             typography: Typography.BodyStrong
-            text: ctrl.strings["settings.general.appearance"] || "Appearance & Language"
+            text: ctrl.strings["settings.general.languageSection"] || "Language"
             bottomPadding: 4
         }
 
@@ -65,120 +65,6 @@ FluentPage {
                 ]
                 currentIndex: Math.max(0, page.langKeys.indexOf(ctrl.language))
                 onActivated: (index) => ctrl.setLanguage(page.langKeys[index])
-            }
-        }
-
-        SettingCard {
-            width: parent.width
-            icon.name: "ic_fluent_color_20_regular"
-            title: ctrl.strings["settings.general.theme"] || "Theme"
-
-            ScrollComboBox {
-                Layout.preferredWidth: 220
-                model: [
-                    ctrl.strings["settings.theme.auto"] || "Auto",
-                    ctrl.strings["settings.theme.light"] || "Light",
-                    ctrl.strings["settings.theme.dark"] || "Dark"
-                ]
-                currentIndex: Math.max(0, ["auto", "light", "dark"].indexOf(ctrl.theme))
-                onActivated: (index) => ctrl.setTheme(["auto", "light", "dark"][index])
-            }
-        }
-
-        SettingCard {
-            width: parent.width
-            icon.name: "ic_fluent_text_font_20_regular"
-            title: ctrl.strings["settings.general.font"] || "Application font"
-            description: ctrl.strings["settings.general.fontDesc"] || ""
-
-            ScrollComboBox {
-                Layout.preferredWidth: 240
-                property var fontChoices: [""].concat(ctrl.availableFonts || [])
-                model: {
-                    const labels = [ctrl.strings["settings.general.fontBuiltin"] || "HarmonyOS Sans"]
-                    const list = ctrl.availableFonts || []
-                    for (let i = 0; i < list.length; ++i)
-                        labels.push(list[i])
-                    return labels
-                }
-                currentIndex: {
-                    if (!ctrl.appFont)
-                        return 0
-                    const idx = fontChoices.indexOf(ctrl.appFont)
-                    return idx >= 0 ? idx : 0
-                }
-                onActivated: (idx) => {
-                    if (idx >= 0 && idx < fontChoices.length)
-                        ctrl.setAppFont(fontChoices[idx])
-                }
-            }
-        }
-
-        SettingCard {
-            width: parent.width
-            icon.name: "ic_fluent_align_bottom_20_regular"
-            title: ctrl.strings["settings.general.dock"] || "Column dock"
-
-            ScrollComboBox {
-                Layout.preferredWidth: 220
-                model: [
-                    ctrl.strings["dock.top"] || "Top",
-                    ctrl.strings["dock.bottom"] || "Bottom"
-                ]
-                currentIndex: ctrl.dockAnchor === "top" ? 0 : 1
-                onActivated: (index) => ctrl.setDockAnchor(index === 0 ? "top" : "bottom")
-            }
-        }
-
-        SettingCard {
-            width: parent.width
-            icon.name: "ic_fluent_layer_20_regular"
-            title: ctrl.strings["settings.general.zOrder"] || "Window layer"
-            description: ctrl.strings["settings.general.zOrderDesc"] || ""
-
-            ScrollComboBox {
-                Layout.preferredWidth: 220
-                property var zOrderKeys: ["background", "normal", "top"]
-                model: [
-                    ctrl.strings["settings.general.zOrder.background"] || "Desktop background",
-                    ctrl.strings["settings.general.zOrder.normal"] || "Normal window",
-                    ctrl.strings["settings.general.zOrder.top"] || "Always on top"
-                ]
-                currentIndex: Math.max(0, zOrderKeys.indexOf(ctrl.zOrderMode))
-                onActivated: (index) => {
-                    if (index >= 0 && index < zOrderKeys.length)
-                        ctrl.setZOrderMode(zOrderKeys[index])
-                }
-            }
-        }
-
-        SettingCard {
-            width: parent.width
-            icon.name: "ic_fluent_desktop_20_regular"
-            title: ctrl.strings["settings.general.screen"] || "Display monitor"
-            description: ctrl.strings["settings.general.screenDesc"] || ""
-
-            ScrollComboBox {
-                Layout.preferredWidth: 240
-                property var screenEntries: ctrl.availableScreens || []
-                model: {
-                    const labels = []
-                    for (let i = 0; i < screenEntries.length; ++i)
-                        labels.push(screenEntries[i].label || screenEntries[i].name || "")
-                    return labels
-                }
-                currentIndex: {
-                    const target = ctrl.targetScreen || ""
-                    for (let i = 0; i < screenEntries.length; ++i) {
-                        if ((screenEntries[i].key || "") === target)
-                            return i
-                    }
-                    return 0
-                }
-                onActivated: (index) => {
-                    if (index >= 0 && index < screenEntries.length)
-                        ctrl.setTargetScreen(screenEntries[index].key || "")
-                }
             }
         }
     }

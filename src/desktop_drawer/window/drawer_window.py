@@ -55,6 +55,16 @@ from desktop_drawer.utils.about_info import (
     read_runtime_summary,
     third_party_projects,
 )
+from desktop_drawer.utils.appearance import (
+    DEFAULT_CUSTOM_COLOR,
+    DEFAULT_DRAWER_OPACITY,
+    DRAWER_COLOR_PRESETS,
+    clamp_drawer_opacity,
+    crop_and_save_background,
+    normalize_color_preset,
+    normalize_hex_color,
+    resolve_drawer_base_color,
+)
 from desktop_drawer.utils.assets import (
     app_icon_url,
     apply_app_font,
@@ -169,6 +179,7 @@ class DrawerUiController(QObject):
     configOpenFinished = Signal(bool, str)
     pluginsChanged = Signal()
     pluginOperationFinished = Signal(bool, str)
+    appearanceChanged = Signal()
 
     # 后台 NTP / 更新线程回到 Qt 主线程的内部信号
     _ntpResultReady = Signal(object)
@@ -198,6 +209,11 @@ class DrawerUiController(QObject):
         self._banner_overflow_mode = "wrap"
         self._app_font = ""
         self._effective_font = ""
+        self._drawer_opacity: float = DEFAULT_DRAWER_OPACITY
+        self._drawer_color_preset: str = "default"
+        self._drawer_custom_color: str = DEFAULT_CUSTOM_COLOR
+        self._drawer_backgrounds: dict[str, str] = {}
+        self._bg_versions: dict[str, int] = {}
 
         # 时间来源与 NTP（只计算内部偏移，绝不修改操作系统时钟）
         self._time_source = "local"
@@ -458,6 +474,32 @@ class DrawerUiController(QObject):
         return self._safe_plugin_loading
 
     safePluginLoading = Property(bool, _get_safe_plugin_loading, notify=systemSettingsChanged)
+
+    # ---------- 外观（抽屉透明度、配色与背景图） ----------
+    def _get_drawer_opacity(self) -> float:
+        return self._drawer_opacity
+
+    drawerOpacity = Property(float, _get_drawer_opacity, notify=appearanceChanged)
+
+    def _get_drawer_color_preset(self) -> str:
+        return self._drawer_color_preset
+
+    drawerColorPreset = Property(str, _get_drawer_color_preset, notify=appearanceChanged)
+
+    def _get_drawer_custom_color(self) -> str:
+        return self._drawer_custom_color
+
+    drawerCustomColor = Property(str, _get_drawer_custom_color, notify=appearanceChanged)
+
+    def _get_effective_drawer_base_color(self) -> str:
+        return resolve_drawer_base_color(self._drawer_color_preset, self._drawer_custom_color)
+
+    effectiveDrawerBaseColor = Property(str, _get_effective_drawer_base_color, notify=appearanceChanged)
+
+    def _get_drawer_color_presets(self) -> list[dict[str, str]]:
+        return [dict(item) for item in DRAWER_COLOR_PRESETS]
+
+    drawerColorPresets = Property("QVariantList", _get_drawer_color_presets, constant=True)
 
     # ---------- 关于与更新属性 ----------
     githubIconUrl = Property(str, lambda self: github_icon_url(), constant=True)
@@ -833,6 +875,10 @@ class DrawerUiController(QObject):
                 "disable_logs": self._disable_logs,
                 "safe_mode": self._safe_mode,
                 "safe_plugin_loading": self._safe_plugin_loading,
+                "drawer_opacity": self._drawer_opacity,
+                "drawer_color_preset": self._drawer_color_preset,
+                "drawer_custom_color": self._drawer_custom_color,
+                "drawer_backgrounds": dict(self._drawer_backgrounds),
                 "z_order_mode": self._z_order_mode,
                 "target_screen": self._target_screen,
                 "update_channel": self._update_channel,
@@ -869,6 +915,7 @@ class DrawerUiController(QObject):
         self.timeSettingsChanged.emit()
         self.ntpSyncStateChanged.emit()
         self.systemSettingsChanged.emit()
+        self.appearanceChanged.emit()
         self.zOrderChanged.emit()
         self.screenSettingsChanged.emit()
         self._event_bus.emit("language_changed", {"locale": self._i18n.locale})
@@ -903,6 +950,20 @@ class DrawerUiController(QObject):
         self._disable_logs = bool(settings.get("disable_logs", False))
         self._safe_mode = bool(settings.get("safe_mode", False))
         self._safe_plugin_loading = bool(settings.get("safe_plugin_loading", True))
+        self._drawer_opacity = clamp_drawer_opacity(settings.get("drawer_opacity", DEFAULT_DRAWER_OPACITY))
+        self._drawer_color_preset = normalize_color_preset(settings.get("drawer_color_preset", "default"))
+        self._drawer_custom_color = normalize_hex_color(
+            settings.get("drawer_custom_color", DEFAULT_CUSTOM_COLOR)
+        )
+        raw_bgs = settings.get("drawer_backgrounds", {})
+        if isinstance(raw_bgs, dict):
+            self._drawer_backgrounds = {
+                str(k).strip(): str(v).strip()
+                for k, v in raw_bgs.items()
+                if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip()
+            }
+        else:
+            self._drawer_backgrounds = {}
         raw_disabled = settings.get("disabled_plugins", [])
         if isinstance(raw_disabled, list):
             self._disabled_plugins = {
@@ -1335,6 +1396,138 @@ class DrawerUiController(QObject):
         self._safe_plugin_loading = value
         self.systemSettingsChanged.emit()
         self._refresh_dirty()
+
+    # ---------- 外观（透明度、颜色预设/自定义与抽屉背景图裁剪） ----------
+    @Slot(float)
+    def setDrawerOpacity(self, opacity: float) -> None:
+        value = clamp_drawer_opacity(opacity)
+        if abs(value - self._drawer_opacity) < 1e-6:
+            return
+        self._drawer_opacity = value
+        self.appearanceChanged.emit()
+        self._refresh_dirty()
+
+    @Slot(str)
+    def setDrawerColorPreset(self, preset: str) -> None:
+        value = normalize_color_preset(preset)
+        if value == self._drawer_color_preset:
+            return
+        self._drawer_color_preset = value
+        self.appearanceChanged.emit()
+        self._refresh_dirty()
+
+    @Slot(str)
+    def setDrawerCustomColor(self, hex_color: str) -> None:
+        value = normalize_hex_color(hex_color, fallback=self._drawer_custom_color)
+        changed = (value != self._drawer_custom_color) or (self._drawer_color_preset != "custom")
+        if not changed:
+            return
+        self._drawer_custom_color = value
+        self._drawer_color_preset = "custom"
+        self.appearanceChanged.emit()
+        self._refresh_dirty()
+
+    def _backgrounds_dir(self) -> Path | None:
+        if self._host is None:
+            return None
+        return self._host.roots.data_root / "backgrounds"
+
+    @Slot(str, result=str)
+    def cardBackgroundUrl(self, card_id: str) -> str:
+        """返回指定抽屉已设置的背景图 file:// URL（带版本查询参数防 QML 缓存）；无图时返回空串。"""
+        cid = str(card_id or "").strip()
+        filename = self._drawer_backgrounds.get(cid, "")
+        bg_dir = self._backgrounds_dir()
+        if not filename or bg_dir is None:
+            return ""
+        target = (bg_dir / Path(filename).name).resolve()
+        if not target.is_file():
+            return ""
+        ver = self._bg_versions.get(cid, 0)
+        url = QUrl.fromLocalFile(str(target)).toString()
+        return f"{url}?v={ver}" if ver else url
+
+    @Slot(str, result=str)
+    def localFileToUrl(self, path_str: str) -> str:
+        clean = str(path_str or "").strip()
+        if not clean:
+            return ""
+        return QUrl.fromLocalFile(str(Path(clean).resolve())).toString()
+
+    @Slot(result=str)
+    def pickBackgroundImageFile(self) -> str:
+        """弹出文件选择对话框选取抽屉背景图（支持 PNG / JPG / JPEG / WEBP / BMP）。"""
+        try:
+            from PySide6.QtWidgets import QFileDialog
+
+            chosen, _ = QFileDialog.getOpenFileName(
+                None,
+                self._i18n.tr("settings.appearance.pickBgTitle"),
+                "",
+                "Images (*.png *.jpg *.jpeg *.webp *.bmp);;All Files (*.*)",
+            )
+            return str(chosen or "")
+        except Exception:
+            return ""
+
+    @Slot(str, str, float, float, float, float, result=bool)
+    def applyDrawerBackgroundCrop(
+        self,
+        card_id: str,
+        source_path: str,
+        norm_x: float,
+        norm_y: float,
+        norm_w: float,
+        norm_h: float,
+    ) -> bool:
+        """按裁剪区域保存指定抽屉的背景图片至 data/backgrounds/<card_id>.png 并即时生效。"""
+        bg_dir = self._backgrounds_dir()
+        if bg_dir is None or self._host is None:
+            return False
+        try:
+            safe_id = self._host.roots.validate_component_id(card_id)
+        except ValueError:
+            return False
+        filename = f"{safe_id}.png"
+        dest_path = bg_dir / filename
+        ok, msg = crop_and_save_background(
+            source_path,
+            dest_path,
+            norm_x=norm_x,
+            norm_y=norm_y,
+            norm_w=norm_w,
+            norm_h=norm_h,
+        )
+        if not ok:
+            logger.warning("保存抽屉 %s 背景图失败: %s", safe_id, msg)
+            return False
+        self._drawer_backgrounds[safe_id] = filename
+        self._bg_versions[safe_id] = self._bg_versions.get(safe_id, 0) + 1
+        self.appearanceChanged.emit()
+        self._emit_cards()
+        self._refresh_dirty()
+        return True
+
+    @Slot(str, result=bool)
+    def clearDrawerBackground(self, card_id: str) -> bool:
+        """清除指定抽屉的背景图片（移除配置映射并清理磁盘缓存文件）。"""
+        cid = str(card_id or "").strip()
+        if not cid or cid not in self._drawer_backgrounds:
+            return False
+        filename = self._drawer_backgrounds.pop(cid, "")
+        bg_dir = self._backgrounds_dir()
+        if filename and bg_dir is not None:
+            target = bg_dir / Path(filename).name
+            if target.is_file():
+                try:
+                    target.unlink()
+                except OSError:
+                    pass
+        self._bg_versions[cid] = self._bg_versions.get(cid, 0) + 1
+        self.appearanceChanged.emit()
+        self._emit_cards()
+        self._refresh_dirty()
+        return True
 
     @Slot(result=int)
     def deleteLogs(self) -> int:
@@ -1918,6 +2111,10 @@ class DrawerUiController(QObject):
             settings["safe_mode"] = self._safe_mode
             settings["safe_plugin_loading"] = self._safe_plugin_loading
             settings["disabled_plugins"] = sorted(self._disabled_plugins)
+            settings["drawer_opacity"] = self._drawer_opacity
+            settings["drawer_color_preset"] = self._drawer_color_preset
+            settings["drawer_custom_color"] = self._drawer_custom_color
+            settings["drawer_backgrounds"] = dict(self._drawer_backgrounds)
             settings["z_order_mode"] = self._z_order_mode
             settings["target_screen"] = self._target_screen
             settings["update_channel"] = self._update_channel

@@ -218,9 +218,18 @@ Window {
         }
     }
 
+    property int appearanceTick: 0
+
+    Connections {
+        target: ctrl
+        function onAppearanceChanged() { win.appearanceTick += 1 }
+    }
+
     UiTheme {
         id: theme
         dark: ctrl.darkTheme
+        drawerOpacity: ctrl.drawerOpacity
+        customBaseColor: ctrl.effectiveDrawerBaseColor
     }
 
     Item {
@@ -290,6 +299,10 @@ Window {
                         bannerOverflowMode: ctrl.bannerOverflowMode
                         contentUrl: ctrl.cardContentUrl(modelData.id)
                         contentBridge: ctrl.cardContentBridge(modelData.id)
+                        backgroundImageUrl: {
+                            const _tick = win.appearanceTick
+                            return ctrl.cardBackgroundUrl(modelData.id)
+                        }
                         visible: !modelData.hidden
 
                         onFoldRequested: ctrl.setFolded(modelData.id, true)

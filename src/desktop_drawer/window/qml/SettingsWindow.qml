@@ -35,6 +35,7 @@ FluentWindow {
     readonly property url pluginsPageUrl: Qt.resolvedUrl("settings_pages/PluginsPage.qml")
     readonly property url drawerDetailPageUrl: Qt.resolvedUrl("settings_pages/DrawerDetailPage.qml")
     readonly property url timeSyncPageUrl: Qt.resolvedUrl("settings_pages/TimeSyncPage.qml")
+    readonly property url appearancePageUrl: Qt.resolvedUrl("settings_pages/AppearancePage.qml")
     readonly property url generalPageUrl: Qt.resolvedUrl("settings_pages/GeneralPage.qml")
     readonly property url aboutPageUrl: Qt.resolvedUrl("settings_pages/AboutPage.qml")
     property alias drawerModel: drawerModel
@@ -80,6 +81,11 @@ FluentWindow {
                 title: ctrl.strings["settings.tab.time"] || "Time & Sync",
                 page: timeSyncPageUrl,
                 icon: "ic_fluent_clock_alarm_20_regular"
+            },
+            {
+                title: ctrl.strings["settings.tab.appearance"] || "Appearance",
+                page: appearancePageUrl,
+                icon: "ic_fluent_color_20_regular"
             },
             {
                 title: ctrl.strings["settings.tab.general"] || "General",
