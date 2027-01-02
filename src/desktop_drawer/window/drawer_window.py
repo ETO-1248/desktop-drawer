@@ -2248,6 +2248,8 @@ class DrawerWindow(QObject):
         controller.dockChanged.connect(self._reapply_shape)
         controller.zOrderChanged.connect(self._apply_z_order)
         controller.screenSettingsChanged.connect(self._on_target_screen_changed)
+        controller.themeChanged.connect(self._apply_theme)
+        self._apply_theme()
 
         self._connect_app_screen_signals()
         self._place_on_screen()
@@ -2442,6 +2444,18 @@ class DrawerWindow(QObject):
             if mask.isEmpty():
                 mask = window_rect
         self._root.setMask(mask)
+
+    @property
+    def qml_engine(self):
+        return self._rinui.engine
+
+    def _apply_theme(self) -> None:
+        try:
+            from RinUI import Theme
+
+            self._rinui.setTheme(Theme.Dark if self._controller.darkTheme else Theme.Light)
+        except Exception:
+            pass
 
     def release(self) -> None:
         self._relayout_timer.stop()

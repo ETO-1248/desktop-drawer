@@ -553,12 +553,17 @@ FluentWindow {
                 ctrl.checkExternalChanges()
             })
         } else {
-            // 关闭总控后重置推栈标志并释放隐藏窗口的组件缓存与 GPU 离屏纹理（避免隐藏态动画卡住 pushInProgress）
+            // 关闭总控后立即通知宿主销毁独立 QML 引擎与窗口，不再驻留后台占内存
             suppressPageToast = true
             navigationView.pushInProgress = false
-            reclaimTimer.fullReclaim = true
-            reclaimTimer.interval = 500
-            reclaimTimer.restart()
+            reclaimTimer.stop()
+            if (typeof settingsHost !== "undefined" && settingsHost && typeof settingsHost.scheduleDestroy === "function") {
+                settingsHost.scheduleDestroy()
+            } else {
+                reclaimTimer.fullReclaim = true
+                reclaimTimer.interval = 500
+                reclaimTimer.restart()
+            }
         }
     }
 
