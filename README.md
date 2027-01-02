@@ -4,7 +4,7 @@
 
 基于 **Python 3.11+ / PySide6 / RinUI**，采用**无外框、每卡独立抽屉**与全组件独立子包设计，支持单卡独立收起与行为控制、换序（`↑`/`↓`）、高度调整、独立大型设置窗口（总控）、单插件错误隔离与原子存盘。
 
-> **当前状态（`v0.1.0-beta.1`）**：Windows 桌面版主要功能已落地——右侧无框抽屉主窗口、**窗口层级驻留（`host/z_order.py`）与多屏/DPI 自适应贴边重算（`window/dpi_utils.py`）**、独立总控设置窗口、RinUI 托盘菜单、7 个官方组件（`clock` / `dday` / `news` / `schedule` / `banner` / `launcher` / `weather`）、**第三方插件完整加载链路与独立「插件」管理页（文件夹 / `.zip` 自动校验安装、热挂载、卸载与墓碑清理）**、**外部编辑器兜底打开与外部修改检测提示**、4 种语言（`zh_CN` / `zh_TW` / `en_US` / `ja_JP`）、主题与全局字体、NTP 校时、开机自启、日志控制、教学安全模式、关于页与更新检查、原子持久化与 Schema 迁移、Windows 打包脚本。**插件热重载、权限沙箱、全模块统一调度重构与 Linux/macOS 适配仍在规划中**。详见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)、[`docs/plugins.md`](./docs/plugins.md) 与 [`docs/handover-notes.md`](./docs/handover-notes.md)。
+> **当前状态（`v0.1.0-beta.2`）**：Windows 桌面版主要功能已落地——右侧无框抽屉主窗口、**窗口层级驻留（`host/z_order.py`）与多屏/DPI 自适应贴边重算（`window/dpi_utils.py`）**、独立总控设置窗口、RinUI 托盘菜单、7 个官方组件（`clock` / `dday` / `news` / `schedule` / `banner` / `launcher` / `weather`）、**第三方插件完整加载链路与独立「插件」管理页（文件夹 / `.zip` 自动校验安装、热挂载、卸载与墓碑清理）**、**单实例防多开与二次启动唤醒**、**外部编辑器兜底打开与外部修改检测提示**、4 种语言（`zh_CN` / `zh_TW` / `en_US` / `ja_JP`）、主题与全局字体、NTP 校时、开机自启、日志控制、教学安全模式、关于页与更新检查、原子持久化与 Schema 迁移、Windows 打包脚本。**插件热重载、权限沙箱、全模块统一调度重构与 Linux/macOS 适配仍在规划中**。详见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)、[`docs/plugins.md`](./docs/plugins.md) 与 [`docs/handover-notes.md`](./docs/handover-notes.md)。
 
 ## 平台支持
 

@@ -11,18 +11,12 @@ Column {
     property var bridge: null
     property bool syncingControls: false
     readonly property var levelKeys: ["info", "success", "warning", "urgent"]
-    readonly property var rotatePresetSecs: [30, 60, 900, 1800, 3600, 43200, 86400]
     spacing: 4
 
     function t(key, fallback) {
         if (root.bridge && root.bridge.strings && root.bridge.strings[key] !== undefined)
             return root.bridge.strings[key]
         return fallback
-    }
-
-    function presetIndexFor(sec) {
-        var idx = rotatePresetSecs.indexOf(sec)
-        return idx >= 0 ? idx : rotatePresetSecs.length
     }
 
     function syncControls() {
@@ -119,28 +113,9 @@ Column {
         RowLayout {
             spacing: 8
 
-            ScrollComboBox {
-                Layout.preferredWidth: 120
-                model: [
-                    "30s",
-                    "1min",
-                    "15min",
-                    "30min",
-                    "1h",
-                    "12h",
-                    "24h",
-                    root.t("news.settings.custom", "Custom")
-                ]
-                currentIndex: root.presetIndexFor(root.bridge ? root.bridge.rotateIntervalSec : 30)
-                onActivated: (index) => {
-                    if (root.bridge && index < root.rotatePresetSecs.length)
-                        root.bridge.setRotateIntervalSec(root.rotatePresetSecs[index])
-                }
-            }
-
             SpinBox {
                 id: intervalSpin
-                Layout.preferredWidth: 124
+                Layout.preferredWidth: 132
                 from: 5
                 to: 86400
                 stepSize: 5

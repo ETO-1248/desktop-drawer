@@ -22,7 +22,7 @@ def format_display_version(raw: str) -> str:
     if m:
         stage = {"a": "alpha", "b": "beta", "rc": "rc"}[m.group(2)]
         return f"{m.group(1)}-{stage}.{m.group(3)}"
-    return text or "0.1.0-beta.1"
+    return text or "0.1.0-beta.2"
 
 
 APP_VERSION = format_display_version(PACKAGE_VERSION)

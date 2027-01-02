@@ -10,7 +10,7 @@
   "news.settings.autoRotate": "多則公告自動輪換",
   "news.settings.autoRotateDesc": "當公告數超過單頁上限時依週期自動翻頁",
   "news.settings.rotateInterval": "輪換時間",
-  "news.settings.rotateIntervalDesc": "可選常用預設或直接輸入秒數",
+  "news.settings.rotateIntervalDesc": "自動輪換切換間隔（單位：秒，支援點擊加減或直接輸入）",
   "news.settings.custom": "自訂",
   "news.settings.secondsUnit": "秒",
   "news.settings.listTitle": "公告清單",

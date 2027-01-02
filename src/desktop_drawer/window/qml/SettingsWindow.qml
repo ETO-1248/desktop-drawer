@@ -38,24 +38,13 @@ FluentWindow {
     readonly property url generalPageUrl: Qt.resolvedUrl("settings_pages/GeneralPage.qml")
     readonly property url aboutPageUrl: Qt.resolvedUrl("settings_pages/AboutPage.qml")
     property alias drawerModel: drawerModel
-    property var _pluginPageCache: ({})
 
-    // 分别追踪官方抽屉与第三方插件 ID 顺序，避免调节滑块/开关时重建导航并折叠子菜单
+    // 追踪官方抽屉 ID 顺序，避免调节滑块/开关时重建导航并折叠子菜单
     readonly property string officialOrderKey: {
         const cards = ctrl.cards || []
         const ids = []
         for (let i = 0; i < cards.length; ++i) {
             if (cards[i].source !== "third_party")
-                ids.push(cards[i].id)
-        }
-        return ids.join(",")
-    }
-
-    readonly property string pluginOrderKey: {
-        const cards = ctrl.cards || []
-        const ids = []
-        for (let i = 0; i < cards.length; ++i) {
-            if (cards[i].source === "third_party")
                 ids.push(cards[i].id)
         }
         return ids.join(",")
@@ -75,17 +64,6 @@ FluentWindow {
             })
         }
 
-        const pluginIds = pluginOrderKey ? pluginOrderKey.split(",") : []
-        const pluginSubItems = []
-        for (let j = 0; j < pluginIds.length; ++j) {
-            const pid = pluginIds[j]
-            pluginSubItems.push({
-                title: cardTitle(pid),
-                page: pluginPageComponent(pid),
-                icon: "ic_fluent_plug_connected_20_regular"
-            })
-        }
-
         return [
             {
                 title: ctrl.strings["settings.tab.drawers"] || "Drawers",
@@ -96,8 +74,7 @@ FluentWindow {
             {
                 title: ctrl.strings["settings.tab.plugins"] || "Plugins",
                 page: pluginsPageUrl,
-                icon: "ic_fluent_puzzle_piece_20_regular",
-                subItems: pluginSubItems
+                icon: "ic_fluent_puzzle_piece_20_regular"
             },
             {
                 title: ctrl.strings["settings.tab.time"] || "Time & Sync",
@@ -119,17 +96,6 @@ FluentWindow {
         ]
     }
 
-    function pluginPageComponent(cardId) {
-        if (_pluginPageCache[cardId])
-            return _pluginPageCache[cardId]
-        const safeId = String(cardId || "").replace(/[^A-Za-z0-9._-]/g, "")
-        const qmlCode = 'import QtQuick\nimport "settings_pages"\nComponent { objectName: "plugin_'
-            + safeId + '"; DrawerDetailPage { fixedCardId: "' + safeId + '" } }'
-        const comp = Qt.createQmlObject(qmlCode, win, "PluginPage_" + safeId)
-        _pluginPageCache[cardId] = comp
-        return comp
-    }
-
     function drawerPageUrl(cardId) {
         switch (cardId) {
         case "clock": return Qt.resolvedUrl("settings_pages/DrawerClockPage.qml")
@@ -139,7 +105,7 @@ FluentWindow {
         case "banner": return Qt.resolvedUrl("settings_pages/DrawerBannerPage.qml")
         case "news": return Qt.resolvedUrl("settings_pages/DrawerNewsPage.qml")
         case "launcher": return Qt.resolvedUrl("settings_pages/DrawerLauncherPage.qml")
-        default: return pluginPageComponent(cardId)
+        default: return drawerDetailPageUrl
         }
     }
 
@@ -160,7 +126,12 @@ FluentWindow {
         if (!cardId)
             return
         selectedCardId = cardId
-        navigationView.push(drawerPageUrl(cardId))
+        const targetUrl = drawerPageUrl(cardId)
+        if (String(navigationView.currentPage || "") !== String(targetUrl)) {
+            if (navigationView.pushInProgress)
+                navigationView.pushInProgress = false
+            navigationView.push(targetUrl)
+        }
     }
 
     function refreshRows() {
@@ -520,14 +491,30 @@ FluentWindow {
         refreshRows()
     }
 
+    function _consumeInitialTarget() {
+        const target = initialCardId
+        if (!target)
+            return
+        initialCardId = ""
+        suppressPageToast = true
+        if (target === "drawers") {
+            if (String(navigationView.currentPage || "") !== String(drawersPageUrl))
+                navigationView.push(drawersPageUrl)
+        } else if (target === "plugins") {
+            if (String(navigationView.currentPage || "") !== String(pluginsPageUrl))
+                navigationView.push(pluginsPageUrl)
+        } else {
+            openDrawerDetail(target)
+        }
+        Qt.callLater(function() {
+            win.lastVisitedPage = String(navigationView.currentPage || "")
+            win.suppressPageToast = false
+        })
+    }
+
     onInitialCardIdChanged: {
-        if (initialCardId !== "") {
-            suppressPageToast = true
-            openDrawerDetail(initialCardId)
-            Qt.callLater(function() {
-                win.lastVisitedPage = String(navigationView.currentPage || "")
-                win.suppressPageToast = false
-            })
+        if (visible && initialCardId !== "") {
+            _consumeInitialTarget()
         }
     }
 
@@ -546,7 +533,7 @@ FluentWindow {
             suppressPageToast = true
             refreshRows()
             if (initialCardId !== "") {
-                openDrawerDetail(initialCardId)
+                _consumeInitialTarget()
             }
             Qt.callLater(function() {
                 win.lastVisitedPage = String(navigationView.currentPage || "")
@@ -554,11 +541,9 @@ FluentWindow {
                 ctrl.checkExternalChanges()
             })
         } else {
-            // 关闭总控后切回轻量首页并释放隐藏窗口的组件缓存与 GPU 离屏纹理
+            // 关闭总控后重置推栈标志并释放隐藏窗口的组件缓存与 GPU 离屏纹理（避免隐藏态动画卡住 pushInProgress）
             suppressPageToast = true
-            if (String(navigationView.currentPage || "") !== String(drawersPageUrl)) {
-                navigationView.safePush(drawersPageUrl, false, true)
-            }
+            navigationView.pushInProgress = false
             reclaimTimer.fullReclaim = true
             reclaimTimer.interval = 500
             reclaimTimer.restart()

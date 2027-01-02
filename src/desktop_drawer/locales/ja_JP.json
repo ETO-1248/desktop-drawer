@@ -85,7 +85,7 @@
   "settings.plugins.openDir": "Plugin フォルダを開く",
   "settings.plugins.installedSection": "インストール済みプラグイン",
   "settings.plugins.emptyTitle": "サードパーティプラグインはありません",
-  "settings.plugins.emptyDesc": "上のボタンからフォルダまたは .zip を選択してインストールします。完了後はここおよび左メニューの「プラグイン」配下に表示されます。",
+  "settings.plugins.emptyDesc": "上のボタンからフォルダまたは .zip を選択してインストールします。完了後はここから有効化・無効化・設定・削除できます。",
   "settings.plugins.configure": "設定",
   "settings.plugins.tombstoneSection": "検証失敗・拒否されたプラグイン",
   "settings.plugins.clearTombstone": "記録を削除",
@@ -229,5 +229,8 @@
   "tray.foldAll": "すべて折りたたむ",
   "tray.expandAll": "すべて展開",
   "tray.restart": "再起動",
-  "tray.quit": "終了"
+  "tray.quit": "終了",
+  "settings.plugins.safeLoading": "プラグインの安全な読み込み",
+  "settings.plugins.safeLoadingDesc": "サードパーティプラグインの読み込みやマウントでエラーが発生した場合、自動的に無効化します",
+  "settings.plugins.disabledBadge": "無効"
 }

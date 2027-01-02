@@ -10,7 +10,7 @@
   "news.settings.autoRotate": "自動ページ切り替え",
   "news.settings.autoRotateDesc": "表示上限を超える場合に設定間隔で自動ローテーションします",
   "news.settings.rotateInterval": "切り替え間隔",
-  "news.settings.rotateIntervalDesc": "プリセットまたは任意の秒数を指定",
+  "news.settings.rotateIntervalDesc": "自動切替の間隔（単位：秒、ボタンまたは直接入力で設定）",
   "news.settings.custom": "カスタム",
   "news.settings.secondsUnit": "秒",
   "news.settings.listTitle": "お知らせ一覧",

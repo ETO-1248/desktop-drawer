@@ -110,7 +110,22 @@ FluentPage {
         }
     }
 
-    // 2. 已安装第三方插件列表（点击整行进入插件详情控制页）
+    // 1.5 安全加载插件开关（与「通用」页中的同名开关指向同一配置）
+    SettingCard {
+        Layout.fillWidth: true
+        icon.name: "ic_fluent_shield_task_20_regular"
+        title: ctrl.strings["settings.plugins.safeLoading"] || "Safe plugin loading"
+        description: ctrl.strings["settings.plugins.safeLoadingDesc"] || "Automatically disable a third-party plugin if it fails to load or mount."
+
+        Switch {
+            checked: ctrl.safePluginLoading
+            checkedText: ""
+            uncheckedText: ""
+            onToggled: ctrl.setSafePluginLoading(checked)
+        }
+    }
+
+    // 2. 已安装第三方插件列表（支持启用/禁用、进入插件详情控制页与卸载）
     Column {
         Layout.fillWidth: true
         spacing: 4
@@ -127,27 +142,45 @@ FluentPage {
             width: parent.width
             icon.name: "ic_fluent_info_20_regular"
             title: ctrl.strings["settings.plugins.emptyTitle"] || "No third-party plugins installed"
-            description: ctrl.strings["settings.plugins.emptyDesc"] || "Install from a folder or .zip archive above. Installed plugins will appear here and in the sidebar under Plugins."
+            description: ctrl.strings["settings.plugins.emptyDesc"] || "Install from a folder or .zip archive above. Installed plugins will appear here for configuration and management."
         }
 
         Repeater {
             model: ctrl.thirdPartyPlugins || []
 
             delegate: SettingCard {
+                readonly property bool pluginEnabled: Boolean(modelData.enabled)
                 width: parent.width
-                clickable: true
+                clickable: pluginEnabled
                 icon.name: "ic_fluent_plug_connected_20_regular"
                 title: modelData.name + (modelData.version ? ("  v" + modelData.version) : "")
                 description: (modelData.description ? (modelData.description + "  ·  ") : "")
                     + "Plugin/" + modelData.id + "/"
 
                 onClicked: {
-                    if (page.hostWin)
+                    if (pluginEnabled && page.hostWin)
                         page.hostWin.openDrawerDetail(modelData.id)
                 }
 
                 Rectangle {
-                    visible: Boolean(modelData.hidden)
+                    visible: !pluginEnabled
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitHeight: 22
+                    implicitWidth: disabledBadgeText.implicitWidth + 14
+                    radius: 4
+                    color: Theme.currentTheme.colors.controlColor
+
+                    Text {
+                        id: disabledBadgeText
+                        anchors.centerIn: parent
+                        typography: Typography.Caption
+                        color: Theme.currentTheme.colors.textSecondaryColor
+                        text: ctrl.strings["settings.plugins.disabledBadge"] || "Disabled"
+                    }
+                }
+
+                Rectangle {
+                    visible: pluginEnabled && Boolean(modelData.hidden)
                     Layout.alignment: Qt.AlignVCenter
                     implicitHeight: 22
                     implicitWidth: hiddenBadgeText.implicitWidth + 14
@@ -163,10 +196,18 @@ FluentPage {
                     }
                 }
 
+                Switch {
+                    checked: pluginEnabled
+                    checkedText: ""
+                    uncheckedText: ""
+                    onToggled: ctrl.setThirdPartyPluginEnabled(modelData.id, checked)
+                }
+
                 Button {
+                    enabled: pluginEnabled
                     text: ctrl.strings["settings.plugins.configure"] || "Configure"
                     onClicked: {
-                        if (page.hostWin)
+                        if (pluginEnabled && page.hostWin)
                             page.hostWin.openDrawerDetail(modelData.id)
                     }
                 }

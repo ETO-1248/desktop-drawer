@@ -221,6 +221,20 @@ FluentPage {
                 onToggled: ctrl.setSafeMode(checked)
             }
         }
+
+        SettingCard {
+            width: parent.width
+            icon.name: "ic_fluent_shield_task_20_regular"
+            title: ctrl.strings["settings.plugins.safeLoading"] || "Safe plugin loading"
+            description: ctrl.strings["settings.plugins.safeLoadingDesc"] || ""
+
+            Switch {
+                checked: ctrl.safePluginLoading
+                checkedText: ""
+                uncheckedText: ""
+                onToggled: ctrl.setSafePluginLoading(checked)
+            }
+        }
     }
 
     // 分组 3：日志与诊断

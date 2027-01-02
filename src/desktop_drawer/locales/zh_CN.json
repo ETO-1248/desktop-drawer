@@ -85,7 +85,7 @@
   "settings.plugins.openDir": "打开 Plugin 目录",
   "settings.plugins.installedSection": "已安装插件",
   "settings.plugins.emptyTitle": "暂未安装第三方插件",
-  "settings.plugins.emptyDesc": "点击上方按钮从文件夹或 .zip 压缩包安装；安装完成后插件会显示在此处及左侧“插件”菜单下。",
+  "settings.plugins.emptyDesc": "点击上方按钮从文件夹或 .zip 压缩包安装；安装完成后可在此处启用、禁用、管理或卸载。",
   "settings.plugins.configure": "管理",
   "settings.plugins.tombstoneSection": "校验失败 / 已拒绝的插件",
   "settings.plugins.clearTombstone": "清除记录",
@@ -229,5 +229,8 @@
   "tray.foldAll": "一键收起",
   "tray.expandAll": "一键展开",
   "tray.restart": "重新启动",
-  "tray.quit": "退出程序"
+  "tray.quit": "退出程序",
+  "settings.plugins.safeLoading": "安全加载插件",
+  "settings.plugins.safeLoadingDesc": "如果已安装的第三方插件在加载或挂载时出现错误，自动将其禁用以保障主程序稳定",
+  "settings.plugins.disabledBadge": "已禁用"
 }
