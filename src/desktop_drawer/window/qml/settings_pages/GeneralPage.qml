@@ -155,6 +155,12 @@ FluentPage {
             description: ctrl.strings["settings.general.deleteLogsDesc"] || ""
 
             Button {
+                icon.name: "ic_fluent_folder_open_20_regular"
+                text: ctrl.strings["settings.general.openLogsFolder"] || "Open logs folder"
+                onClicked: ctrl.openLogsFolder()
+            }
+
+            Button {
                 icon.name: "ic_fluent_delete_20_regular"
                 text: ctrl.strings["settings.general.deleteLogsBtn"] || "Delete logs"
                 onClicked: {

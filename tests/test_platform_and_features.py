@@ -107,20 +107,26 @@ class NtpSyncTest(unittest.TestCase):
 
 class LoggingAndAutostartTest(unittest.TestCase):
     def test_logging_disable_and_delete(self) -> None:
+        from desktop_drawer.utils.logging_ctl import current_log_paths
+
         with tempfile.TemporaryDirectory() as tmp:
             logs_dir = Path(tmp) / "logs"
+            main_log, err_log = current_log_paths(logs_dir)
             configure_logging(logs_dir, disabled=False)
             log = logging.getLogger("desktop_drawer.test")
             log.info("hello log")
-            self.assertTrue((logs_dir / "deskdrawer.log").is_file())
+            log.warning("warn log")
+            self.assertTrue(main_log.is_file())
+            self.assertTrue(err_log.is_file())
 
             # 禁用日志后删除旧日志，且新日志不再生成文件
             configure_logging(logs_dir, disabled=True)
             removed = delete_logs(logs_dir, keep_disabled=True)
-            self.assertGreaterEqual(removed, 1)
-            self.assertFalse((logs_dir / "deskdrawer.log").exists())
+            self.assertGreaterEqual(removed, 2)
+            self.assertFalse(main_log.exists())
+            self.assertFalse(err_log.exists())
             log.info("should not be written")
-            self.assertFalse((logs_dir / "deskdrawer.log").exists())
+            self.assertFalse(main_log.exists())
 
             # 恢复干净状态
             configure_logging(logs_dir, disabled=True)
@@ -451,7 +457,7 @@ class FourLocaleParityTest(unittest.TestCase):
         self.assertIn("moduleSettingsLoader.active = false", detail_qml)
 
         settings_win_qml = (_SRC_ROOT / "window" / "qml" / "SettingsWindow.qml").read_text(encoding="utf-8")
-        self.assertIn("settingsHost.reclaimMemory(fullReclaim)", settings_win_qml)
+        self.assertIn("settingsHost.reclaimMemory(true)", settings_win_qml)
         self.assertIn("reclaimTimer.restart()", settings_win_qml)
 
         settings_dialog_py = (_SRC_ROOT / "window" / "settings_dialog.py").read_text(encoding="utf-8")

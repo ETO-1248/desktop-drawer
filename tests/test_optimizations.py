@@ -88,12 +88,12 @@ class OptimizationRegressionTests(unittest.TestCase):
 
         settings_qml = (_SRC_ROOT / "window" / "qml" / "SettingsWindow.qml").read_text(encoding="utf-8")
         self.assertIn("drawerModel.setProperty(i, key, card[key])", settings_qml)
-        self.assertIn("_lastPageCheckMs", settings_qml)
+        self.assertIn("CachedPageSlot", settings_qml)
 
         detail_qml = (_SRC_ROOT / "window" / "qml" / "settings_pages" / "DrawerDetailPage.qml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("moduleLoaderDelay", detail_qml)
+        self.assertIn("readonly property bool moduleLoaderReady", detail_qml)
 
     def test_prerelease_update_checker_detects_beta_increments(self) -> None:
         from unittest.mock import patch
@@ -149,20 +149,28 @@ class OptimizationRegressionTests(unittest.TestCase):
         self.assertEqual(executed_after, ["weather"])
 
     def test_logging_writes_non_empty_file_when_enabled(self) -> None:
+        import logging
         import tempfile
 
-        from desktop_drawer.utils.logging_ctl import close_logging, configure_logging
+        from desktop_drawer.utils.logging_ctl import (
+            close_logging,
+            configure_logging,
+            current_log_paths,
+        )
 
         with tempfile.TemporaryDirectory() as td:
             logs_root = Path(td) / "logs"
+            main_log, err_log = current_log_paths(logs_root)
             try:
                 configure_logging(logs_root, disabled=True)
-                self.assertFalse((logs_root / "deskdrawer.log").exists())
+                self.assertFalse(main_log.exists())
 
                 configure_logging(logs_root, disabled=False)
-                log_file = logs_root / "deskdrawer.log"
-                self.assertTrue(log_file.is_file())
-                self.assertGreater(log_file.stat().st_size, 0)
+                logging.getLogger("desktop_drawer.test").warning("sample warning")
+                self.assertTrue(main_log.is_file())
+                self.assertGreater(main_log.stat().st_size, 0)
+                self.assertTrue(err_log.is_file())
+                self.assertGreater(err_log.stat().st_size, 0)
             finally:
                 close_logging()
 
