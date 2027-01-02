@@ -410,7 +410,7 @@ FluentWindowBase {
         requestClose()
     }
 
-    // 侧栏菜单项内联组件（极简轻量 Fluent 风格，零 StackView 开销）
+    // 侧栏菜单项内联组件（极简轻量 Fluent 风格，带顺滑悬停/指示条/箭头旋转动画）
     component FastNavItem: Rectangle {
         id: navBtn
         property string iconName: ""
@@ -430,16 +430,22 @@ FluentWindowBase {
             ? Theme.currentTheme.colors.subtleSecondaryColor
             : (navHover.containsMouse ? Theme.currentTheme.colors.subtleTertiaryColor : "transparent")
 
-        // Win11 左侧强调色指示条
+        Behavior on color { ColorAnimation { duration: 120 } }
+
+        // Win11 左侧强调色指示条（平滑伸缩入场）
         Rectangle {
-            visible: navBtn.active
+            visible: height > 0.5
             anchors.left: parent.left
             anchors.leftMargin: 2
             anchors.verticalCenter: parent.verticalCenter
             width: 3
-            height: 16
+            height: navBtn.active ? 16 : 0
+            opacity: navBtn.active ? 1.0 : 0.0
             radius: 2
             color: Theme.currentTheme.colors.primaryColor
+
+            Behavior on height { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutQuad } }
         }
 
         RowLayout {
@@ -476,11 +482,12 @@ FluentWindowBase {
 
                 IconWidget {
                     anchors.centerIn: parent
-                    icon: navBtn.expanded
-                        ? "ic_fluent_chevron_up_20_regular"
-                        : "ic_fluent_chevron_down_20_regular"
+                    icon: "ic_fluent_chevron_down_20_regular"
                     size: 13
+                    rotation: navBtn.expanded ? 180 : 0
                     color: Theme.currentTheme.colors.textSecondaryColor
+
+                    Behavior on rotation { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                 }
 
                 MouseArea {
@@ -501,14 +508,65 @@ FluentWindowBase {
         }
     }
 
-    // 单页缓存槽内联组件（首次访问异步加载，之后切换仅变更 visible，耗时 < 1ms）
+    // 单页缓存槽内联组件（O(1) 缓存 + GPU 合成 Win11 上浮淡入动画，零销毁重建）
     component CachedPageSlot: Loader {
+        id: slot
         property string routeKey: ""
+        property string animToken: ""
+        readonly property bool isCurrent: win.currentRoute === routeKey
+
         anchors.fill: parent
         asynchronous: true
         active: Boolean(win.visitedRoutes && win.visitedRoutes[routeKey])
-        visible: win.currentRoute === routeKey && status === Loader.Ready
+        visible: isCurrent && status === Loader.Ready
         enabled: visible
+        opacity: visible ? 1.0 : 0.0
+
+        transform: Translate {
+            id: pageSlide
+            y: 0
+        }
+
+        ParallelAnimation {
+            id: enterAnim
+            NumberAnimation {
+                target: pageSlide
+                property: "y"
+                from: 24
+                to: 0
+                duration: 190
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                target: slot
+                property: "opacity"
+                from: 0.0
+                to: 1.0
+                duration: 160
+                easing.type: Easing.OutQuad
+            }
+        }
+
+        function playEnter() {
+            if (!isCurrent || status !== Loader.Ready)
+                return
+            enterAnim.restart()
+        }
+
+        onIsCurrentChanged: {
+            if (isCurrent && status === Loader.Ready)
+                playEnter()
+            else if (!isCurrent)
+                enterAnim.stop()
+        }
+        onStatusChanged: {
+            if (status === Loader.Ready && isCurrent)
+                playEnter()
+        }
+        onAnimTokenChanged: {
+            if (isCurrent && status === Loader.Ready && animToken !== "")
+                playEnter()
+        }
     }
 
     // FluentWindowBase.content 映射到 contentArea.children（仅接受 QQuickItem）：
@@ -528,6 +586,10 @@ FluentWindowBase {
             Item {
                 Layout.preferredWidth: fastShell.compactMode ? 54 : 246
                 Layout.fillHeight: true
+
+                Behavior on Layout.preferredWidth {
+                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                }
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -562,22 +624,38 @@ FluentWindowBase {
                                 onToggleExpand: win.drawersExpanded = !win.drawersExpanded
                             }
 
-                            // 官方抽屉子项（复用同一个 DrawerDetailPage 实例，零销毁重建）
-                            ColumnLayout {
-                                visible: win.drawersExpanded && !fastShell.compactMode
+                            // 官方抽屉子项（平滑展开/收起动画 + 复用同一 DrawerDetailPage 实例）
+                            Item {
                                 Layout.fillWidth: true
-                                spacing: 1
+                                Layout.preferredHeight: (win.drawersExpanded && !fastShell.compactMode)
+                                    ? drawerSubCol.implicitHeight : 0
+                                opacity: (win.drawersExpanded && !fastShell.compactMode) ? 1.0 : 0.0
+                                visible: Layout.preferredHeight > 0.5
+                                clip: true
 
-                                Repeater {
-                                    model: win.officialCardIds
+                                Behavior on Layout.preferredHeight {
+                                    NumberAnimation { duration: 190; easing.type: Easing.OutCubic }
+                                }
+                                Behavior on opacity {
+                                    NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
+                                }
 
-                                    delegate: FastNavItem {
-                                        iconName: win.moduleIconName(modelData)
-                                        labelText: win.cardTitle(modelData)
-                                        active: win.currentRoute === "drawerDetail" && win.selectedCardId === modelData
-                                        compact: false
-                                        indented: true
-                                        onClicked: win.openDrawerDetail(modelData)
+                                ColumnLayout {
+                                    id: drawerSubCol
+                                    width: parent.width
+                                    spacing: 1
+
+                                    Repeater {
+                                        model: win.officialCardIds
+
+                                        delegate: FastNavItem {
+                                            iconName: win.moduleIconName(modelData)
+                                            labelText: win.cardTitle(modelData)
+                                            active: win.currentRoute === "drawerDetail" && win.selectedCardId === modelData
+                                            compact: false
+                                            indented: true
+                                            onClicked: win.openDrawerDetail(modelData)
+                                        }
                                     }
                                 }
                             }
@@ -638,7 +716,7 @@ FluentWindowBase {
                 }
             }
 
-            // 右侧圆角内容画布（O(1) 缓存池：首次访问异步加载，之后切换 < 1ms 零卡顿）
+            // 右侧圆角内容画布（O(1) 缓存池 + Win11 上浮淡入动画）
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -674,6 +752,7 @@ FluentWindowBase {
                 }
                 CachedPageSlot {
                     routeKey: "drawerDetail"
+                    animToken: win.selectedCardId
                     source: win.drawerDetailPageUrl
                 }
             }
