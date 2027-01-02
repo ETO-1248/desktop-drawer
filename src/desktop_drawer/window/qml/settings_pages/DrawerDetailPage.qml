@@ -126,7 +126,8 @@ FluentPage {
         onLoaded: {
             if (item) {
                 item.width = Qt.binding(function() { return moduleSettingsLoader.width })
-                item.bridge = Qt.binding(function() { return page.moduleSettingsBridge })
+                if ("bridge" in item)
+                    item.bridge = Qt.binding(function() { return page.moduleSettingsBridge })
             }
         }
     }

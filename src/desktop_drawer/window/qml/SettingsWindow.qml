@@ -128,6 +128,8 @@ FluentWindow {
         selectedCardId = cardId
         const targetUrl = drawerPageUrl(cardId)
         if (String(navigationView.currentPage || "") !== String(targetUrl)) {
+            if (navigationView.pushInProgress)
+                navigationView.pushInProgress = false
             navigationView.push(targetUrl)
         }
     }
@@ -539,11 +541,9 @@ FluentWindow {
                 ctrl.checkExternalChanges()
             })
         } else {
-            // 关闭总控后切回轻量首页并释放隐藏窗口的组件缓存与 GPU 离屏纹理
+            // 关闭总控后重置推栈标志并释放隐藏窗口的组件缓存与 GPU 离屏纹理（避免隐藏态动画卡住 pushInProgress）
             suppressPageToast = true
-            if (String(navigationView.currentPage || "") !== String(drawersPageUrl)) {
-                navigationView.safePush(drawersPageUrl, false, true)
-            }
+            navigationView.pushInProgress = false
             reclaimTimer.fullReclaim = true
             reclaimTimer.interval = 500
             reclaimTimer.restart()
