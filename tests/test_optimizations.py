@@ -184,6 +184,60 @@ class OptimizationRegressionTests(unittest.TestCase):
         self.assertIn("def _destroy_window(", dialog_py)
         self.assertIn("qml_engine=window.qml_engine", app_py)
         self.assertIn("settingsHost.scheduleDestroy()", settings_qml)
+        self.assertIn("def _capture_geometry(", dialog_py)
+        self.assertIn("clamp_settings_geometry", dialog_py)
+
+    def test_settings_window_geometry_persistence_and_clamping(self) -> None:
+        import tempfile
+
+        from tests.test_third_party_plugins import _ensure_qt_or_stub
+
+        _ensure_qt_or_stub()
+        # 补齐 stub 中的 QWindow 与 RinUI.Theme 以便纯 Python 环境直接导入纯逻辑函数
+        import sys
+        import types
+
+        qt_gui = sys.modules.get("PySide6.QtGui")
+        if qt_gui is not None and not hasattr(qt_gui, "QWindow"):
+            qt_gui.QWindow = types.SimpleNamespace(Visibility=types.SimpleNamespace(Maximized=4))
+        rinui_mod = sys.modules.get("RinUI")
+        if rinui_mod is not None and not hasattr(rinui_mod, "Theme"):
+            rinui_mod.Theme = types.SimpleNamespace(Dark="Dark", Light="Light")
+
+        from desktop_drawer.window.settings_dialog import (
+            clamp_settings_geometry,
+            load_settings_geometry,
+            save_settings_geometry,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            state_file = Path(td) / "settings_window_geometry.json"
+            self.assertIsNone(load_settings_geometry(state_file))
+
+            ok = save_settings_geometry(
+                state_file,
+                {"x": 120, "y": 80, "width": 1100, "height": 780, "maximized": False},
+            )
+            self.assertTrue(ok)
+            loaded = load_settings_geometry(state_file)
+            self.assertEqual(
+                loaded,
+                {"x": 120, "y": 80, "width": 1100, "height": 780, "maximized": False},
+            )
+
+            # 正常屏幕内原样恢复
+            self.assertEqual(
+                clamp_settings_geometry(loaded, (0, 0, 1920, 1040)),
+                (120, 80, 1100, 780, False),
+            )
+            # 切到小分辨率屏幕时自动钳制在可见区域内
+            x, y, w, h, maximized = clamp_settings_geometry(
+                {"x": 1800, "y": 900, "width": 1500, "height": 1000, "maximized": True},
+                (0, 0, 1280, 720),
+            )
+            self.assertEqual((w, h), (1280, 720))
+            self.assertEqual((x, y), (0, 0))
+            self.assertTrue(maximized)
 
 
 if __name__ == "__main__":
