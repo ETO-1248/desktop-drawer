@@ -24,18 +24,13 @@ FluentWindow {
     minimizeEnabled: true
     closeEnabled: true
 
-    // 标准 Windows 11 设置布局：保留 FluentWindow 原生标题栏与 Toast 浮层，内容区切换为 O(1) 页面缓存池（切页提速 10 倍+）
+    // 标准 Windows 11 设置布局：左 Mica 导航栏默认展开（宽度 < 720px 时自动收起），右侧为圆角内容画布
     appLayerEnabled: true
-    navigationItems: []
-    navigationView.visible: false
-    navigationView.enabled: false
+    navigationView.navExpandWidth: 260
+    navigationView.navMinimumExpandWidth: 720
 
     property string initialCardId: ""
     property string selectedCardId: ""
-    property string currentRoute: "drawers"
-    property bool drawersExpanded: true
-    property var visitedRoutes: ({ "drawers": true })
-
     readonly property url drawersPageUrl: Qt.resolvedUrl("settings_pages/DrawersPage.qml")
     readonly property url pluginsPageUrl: Qt.resolvedUrl("settings_pages/PluginsPage.qml")
     readonly property url drawerDetailPageUrl: Qt.resolvedUrl("settings_pages/DrawerDetailPage.qml")
@@ -45,7 +40,7 @@ FluentWindow {
     readonly property url aboutPageUrl: Qt.resolvedUrl("settings_pages/AboutPage.qml")
     property alias drawerModel: drawerModel
 
-    // 追踪官方抽屉 ID 顺序，避免调节滑块/开关时重建侧栏子菜单
+    // 追踪官方抽屉 ID 顺序，避免调节滑块/开关时重建导航并折叠子菜单
     readonly property string officialOrderKey: {
         const cards = ctrl.cards || []
         const ids = []
@@ -56,7 +51,69 @@ FluentWindow {
         return ids.join(",")
     }
 
-    readonly property var officialCardIds: officialOrderKey ? officialOrderKey.split(",") : []
+    defaultPage: drawersPageUrl
+
+    navigationItems: {
+        const officialIds = officialOrderKey ? officialOrderKey.split(",") : []
+        const drawerSubItems = []
+        for (let i = 0; i < officialIds.length; ++i) {
+            const cid = officialIds[i]
+            drawerSubItems.push({
+                title: cardTitle(cid),
+                page: drawerPageUrl(cid),
+                icon: moduleIconName(cid)
+            })
+        }
+
+        return [
+            {
+                title: ctrl.strings["settings.tab.drawers"] || "Drawers",
+                page: drawersPageUrl,
+                icon: "ic_fluent_panel_right_20_regular",
+                subItems: drawerSubItems
+            },
+            {
+                title: ctrl.strings["settings.tab.plugins"] || "Plugins",
+                page: pluginsPageUrl,
+                icon: "ic_fluent_puzzle_piece_20_regular"
+            },
+            {
+                title: ctrl.strings["settings.tab.time"] || "Time & Sync",
+                page: timeSyncPageUrl,
+                icon: "ic_fluent_clock_alarm_20_regular"
+            },
+            {
+                title: ctrl.strings["settings.tab.appearance"] || "Appearance",
+                page: appearancePageUrl,
+                icon: "ic_fluent_color_20_regular"
+            },
+            {
+                title: ctrl.strings["settings.tab.general"] || "General",
+                page: generalPageUrl,
+                icon: "ic_fluent_settings_20_regular",
+                position: Position.Bottom
+            },
+            {
+                title: ctrl.strings["settings.tab.about"] || "About",
+                page: aboutPageUrl,
+                icon: "ic_fluent_info_20_regular",
+                position: Position.Bottom
+            }
+        ]
+    }
+
+    function drawerPageUrl(cardId) {
+        switch (cardId) {
+        case "clock": return Qt.resolvedUrl("settings_pages/DrawerClockPage.qml")
+        case "dday": return Qt.resolvedUrl("settings_pages/DrawerDdayPage.qml")
+        case "weather": return Qt.resolvedUrl("settings_pages/DrawerWeatherPage.qml")
+        case "schedule": return Qt.resolvedUrl("settings_pages/DrawerSchedulePage.qml")
+        case "banner": return Qt.resolvedUrl("settings_pages/DrawerBannerPage.qml")
+        case "news": return Qt.resolvedUrl("settings_pages/DrawerNewsPage.qml")
+        case "launcher": return Qt.resolvedUrl("settings_pages/DrawerLauncherPage.qml")
+        default: return drawerDetailPageUrl
+        }
+    }
 
     function moduleIconName(id) {
         switch (id) {
@@ -71,51 +128,16 @@ FluentWindow {
         }
     }
 
-    function _markVisited(routeKey) {
-        if (visitedRoutes && visitedRoutes[routeKey])
-            return
-        const next = Object.assign({}, visitedRoutes || {})
-        next[routeKey] = true
-        visitedRoutes = next
-    }
-
-    function navigateTo(routeKey) {
-        if (!routeKey)
-            return
-        const prev = currentRoute + (currentRoute === "drawerDetail" ? (":" + selectedCardId) : "")
-        _markVisited(routeKey)
-        currentRoute = routeKey
-        const next = currentRoute + (currentRoute === "drawerDetail" ? (":" + selectedCardId) : "")
-        _onRouteSwitched(prev, next)
-    }
-
     function openDrawerDetail(cardId) {
         if (!cardId)
             return
-        const prev = currentRoute + (currentRoute === "drawerDetail" ? (":" + selectedCardId) : "")
         selectedCardId = cardId
-        _markVisited("drawerDetail")
-        currentRoute = "drawerDetail"
-        const next = "drawerDetail:" + cardId
-        _onRouteSwitched(prev, next)
-    }
-
-    function _onRouteSwitched(prevKey, nextKey) {
-        if (win.visible
-            && !win.suppressPageToast
-            && !win.dirtyToastShown
-            && prevKey !== ""
-            && nextKey !== prevKey
-            && ctrl.dirty) {
-            win.dirtyToastShown = true
-            win.showToast(
-                "notice",
-                ctrl.strings["settings.unsaved"] || "Unsaved changes",
-                ctrl.strings["settings.general.note"] || "",
-                2000
-            )
+        const targetUrl = drawerPageUrl(cardId)
+        if (String(navigationView.currentPage || "") !== String(targetUrl)) {
+            if (navigationView.pushInProgress)
+                navigationView.pushInProgress = false
+            navigationView.push(targetUrl)
         }
-        win.lastVisitedPage = nextKey
     }
 
     function refreshRows() {
@@ -318,273 +340,6 @@ FluentWindow {
         }
     }
 
-    // 侧栏菜单项（极简轻量 Fluent 风格，零 StackView 开销）
-    component FastNavItem: Rectangle {
-        id: navBtn
-        property string iconName: ""
-        property string labelText: ""
-        property bool active: false
-        property bool compact: false
-        property bool indented: false
-        property bool expandable: false
-        property bool expanded: false
-        signal clicked()
-        signal toggleExpand()
-
-        Layout.fillWidth: true
-        implicitHeight: indented ? 34 : 38
-        radius: 6
-        color: active
-            ? Theme.currentTheme.colors.subtleSecondaryColor
-            : (navHover.containsMouse ? Theme.currentTheme.colors.subtleTertiaryColor : "transparent")
-
-        // Win11 左侧强调色指示条
-        Rectangle {
-            visible: navBtn.active
-            anchors.left: parent.left
-            anchors.leftMargin: 2
-            anchors.verticalCenter: parent.verticalCenter
-            width: 3
-            height: 16
-            radius: 2
-            color: Theme.currentTheme.colors.primaryColor
-        }
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: navBtn.compact ? 0 : (navBtn.indented ? 30 : 12)
-            anchors.rightMargin: navBtn.compact ? 0 : 8
-            spacing: 10
-
-            IconWidget {
-                Layout.alignment: navBtn.compact ? Qt.AlignHCenter | Qt.AlignVCenter : Qt.AlignVCenter
-                Layout.fillWidth: navBtn.compact
-                icon: navBtn.iconName
-                size: navBtn.indented ? 16 : 18
-                color: navBtn.active
-                    ? Theme.currentTheme.colors.primaryColor
-                    : Theme.currentTheme.colors.textColor
-            }
-
-            Text {
-                visible: !navBtn.compact
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter
-                typography: navBtn.indented ? Typography.Caption : Typography.Body
-                elide: Text.ElideRight
-                color: Theme.currentTheme.colors.textColor
-                text: navBtn.labelText
-            }
-
-            Item {
-                visible: navBtn.expandable && !navBtn.compact
-                Layout.preferredWidth: 24
-                Layout.preferredHeight: 24
-                Layout.alignment: Qt.AlignVCenter
-
-                IconWidget {
-                    anchors.centerIn: parent
-                    icon: navBtn.expanded
-                        ? "ic_fluent_chevron_up_20_regular"
-                        : "ic_fluent_chevron_down_20_regular"
-                    size: 13
-                    color: Theme.currentTheme.colors.textSecondaryColor
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: navBtn.toggleExpand()
-                }
-            }
-        }
-
-        MouseArea {
-            id: navHover
-            anchors.fill: parent
-            anchors.rightMargin: (navBtn.expandable && !navBtn.compact) ? 30 : 0
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: navBtn.clicked()
-        }
-    }
-
-    // 高速主壳层：严格贴齐 navigationView 几何，左侧 Fluent 侧栏 + 右侧 O(1) 页面缓存池
-    Item {
-        id: fastShell
-        anchors.fill: navigationView
-        readonly property bool compactMode: win.width < 720
-
-        RowLayout {
-            anchors.fill: parent
-            spacing: 0
-
-            // 左侧导航栏
-            Item {
-                Layout.preferredWidth: fastShell.compactMode ? 54 : 246
-                Layout.fillHeight: true
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 6
-                    anchors.rightMargin: 6
-                    anchors.topMargin: 4
-                    anchors.bottomMargin: 10
-                    spacing: 2
-
-                    // 上部可滚动导航列表（抽屉及子项 / 插件 / 时间与校时 / 外观）
-                    Flickable {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        contentWidth: width
-                        contentHeight: topNavCol.implicitHeight
-                        boundsBehavior: Flickable.StopAtBounds
-
-                        ColumnLayout {
-                            id: topNavCol
-                            width: parent.width
-                            spacing: 2
-
-                            FastNavItem {
-                                iconName: "ic_fluent_panel_right_20_regular"
-                                labelText: ctrl.strings["settings.tab.drawers"] || "Drawers"
-                                active: win.currentRoute === "drawers"
-                                compact: fastShell.compactMode
-                                expandable: true
-                                expanded: win.drawersExpanded
-                                onClicked: win.navigateTo("drawers")
-                                onToggleExpand: win.drawersExpanded = !win.drawersExpanded
-                            }
-
-                            // 官方抽屉子项（复用同一个 DrawerDetailPage 实例，零销毁重建）
-                            ColumnLayout {
-                                visible: win.drawersExpanded && !fastShell.compactMode
-                                Layout.fillWidth: true
-                                spacing: 1
-
-                                Repeater {
-                                    model: win.officialCardIds
-
-                                    delegate: FastNavItem {
-                                        iconName: win.moduleIconName(modelData)
-                                        labelText: win.cardTitle(modelData)
-                                        active: win.currentRoute === "drawerDetail" && win.selectedCardId === modelData
-                                        compact: false
-                                        indented: true
-                                        onClicked: win.openDrawerDetail(modelData)
-                                    }
-                                }
-                            }
-
-                            FastNavItem {
-                                iconName: "ic_fluent_puzzle_piece_20_regular"
-                                labelText: ctrl.strings["settings.tab.plugins"] || "Plugins"
-                                active: win.currentRoute === "plugins"
-                                compact: fastShell.compactMode
-                                onClicked: win.navigateTo("plugins")
-                            }
-
-                            FastNavItem {
-                                iconName: "ic_fluent_clock_alarm_20_regular"
-                                labelText: ctrl.strings["settings.tab.time"] || "Time & Sync"
-                                active: win.currentRoute === "time"
-                                compact: fastShell.compactMode
-                                onClicked: win.navigateTo("time")
-                            }
-
-                            FastNavItem {
-                                iconName: "ic_fluent_color_20_regular"
-                                labelText: ctrl.strings["settings.tab.appearance"] || "Appearance"
-                                active: win.currentRoute === "appearance"
-                                compact: fastShell.compactMode
-                                onClicked: win.navigateTo("appearance")
-                            }
-                        }
-                    }
-
-                    // 分隔线
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 8
-                        Layout.rightMargin: 8
-                        Layout.topMargin: 4
-                        Layout.bottomMargin: 4
-                        height: 1
-                        color: Theme.currentTheme.colors.dividerBorderColor
-                    }
-
-                    // 底部固定项：通用 + 关于
-                    FastNavItem {
-                        iconName: "ic_fluent_settings_20_regular"
-                        labelText: ctrl.strings["settings.tab.general"] || "General"
-                        active: win.currentRoute === "general"
-                        compact: fastShell.compactMode
-                        onClicked: win.navigateTo("general")
-                    }
-
-                    FastNavItem {
-                        iconName: "ic_fluent_info_20_regular"
-                        labelText: ctrl.strings["settings.tab.about"] || "About"
-                        active: win.currentRoute === "about"
-                        compact: fastShell.compactMode
-                        onClicked: win.navigateTo("about")
-                    }
-                }
-            }
-
-            // 右侧圆角内容画布（O(1) 缓存池：首次访问异步加载，之后切换 < 1ms 零卡顿）
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                radius: 8
-                clip: true
-                color: Theme.currentTheme.colors.layerColor || (ctrl.darkTheme ? "#202020" : "#F9F9F9")
-                border.width: 1
-                border.color: Theme.currentTheme.colors.cardBorderColor
-
-                // 辅助组件：单页缓存槽
-                component CachedPageSlot: Loader {
-                    property string routeKey: ""
-                    anchors.fill: parent
-                    asynchronous: true
-                    active: Boolean(win.visitedRoutes && win.visitedRoutes[routeKey])
-                    visible: win.currentRoute === routeKey && status === Loader.Ready
-                    enabled: visible
-                }
-
-                CachedPageSlot {
-                    routeKey: "drawers"
-                    source: win.drawersPageUrl
-                }
-                CachedPageSlot {
-                    routeKey: "plugins"
-                    source: win.pluginsPageUrl
-                }
-                CachedPageSlot {
-                    routeKey: "time"
-                    source: win.timeSyncPageUrl
-                }
-                CachedPageSlot {
-                    routeKey: "appearance"
-                    source: win.appearancePageUrl
-                }
-                CachedPageSlot {
-                    routeKey: "general"
-                    source: win.generalPageUrl
-                }
-                CachedPageSlot {
-                    routeKey: "about"
-                    source: win.aboutPageUrl
-                }
-                CachedPageSlot {
-                    routeKey: "drawerDetail"
-                    source: win.drawerDetailPageUrl
-                }
-            }
-        }
-    }
-
     Connections {
         target: ctrl
         function onCardsChanged() { win.refreshRows() }
@@ -681,21 +436,52 @@ FluentWindow {
         }
     }
 
-    // 仅在窗口关闭后延迟释放缓存页与 GPU 离屏资源，打开期间切页零 GC 停顿
+    property double _lastPageCheckMs: 0
+
+    // 防打扰未保存提示：本轮修改中首次切换离开页面时温和提醒 1 次，之后不再重复打扰（关闭时仍有安全确认弹窗）
+    Connections {
+        target: navigationView
+        function onPageChanged() {
+            const nextPage = String(navigationView.currentPage || "")
+            if (win.visible
+                && !win.suppressPageToast
+                && !win.dirtyToastShown
+                && win.lastVisitedPage !== ""
+                && nextPage !== win.lastVisitedPage
+                && ctrl.dirty) {
+                win.dirtyToastShown = true
+                win.showToast(
+                    "notice",
+                    ctrl.strings["settings.unsaved"] || "Unsaved changes",
+                    ctrl.strings["settings.general.note"] || "",
+                    2000
+                )
+            }
+            win.lastVisitedPage = nextPage
+            if (win.visible) {
+                const nowMs = Date.now()
+                if (nowMs - win._lastPageCheckMs >= 2500) {
+                    win._lastPageCheckMs = nowMs
+                    Qt.callLater(function() { ctrl.checkExternalChanges() })
+                }
+            }
+            // 连续快速点击侧栏时延后 GC 回收，避免在切页动画期间触发停顿
+            reclaimTimer.fullReclaim = false
+            reclaimTimer.interval = 1800
+            reclaimTimer.restart()
+        }
+    }
+
     Timer {
         id: reclaimTimer
-        interval: 2500
+        interval: 480
         repeat: false
+        property bool fullReclaim: false
         onTriggered: {
-            if (!win.visible) {
-                const keep = {}
-                keep[win.currentRoute] = true
-                win.visitedRoutes = keep
-                if (typeof settingsHost !== "undefined" && settingsHost) {
-                    settingsHost.reclaimMemory(true)
-                } else {
-                    gc()
-                }
+            if (typeof settingsHost !== "undefined" && settingsHost) {
+                settingsHost.reclaimMemory(fullReclaim)
+            } else {
+                gc()
             }
         }
     }
@@ -713,7 +499,7 @@ FluentWindow {
 
     Component.onCompleted: {
         syncGlobalFont()
-        lastVisitedPage = currentRoute
+        lastVisitedPage = String(navigationView.currentPage || "")
         refreshRows()
     }
 
@@ -724,15 +510,16 @@ FluentWindow {
         initialCardId = ""
         suppressPageToast = true
         if (target === "drawers") {
-            navigateTo("drawers")
+            if (String(navigationView.currentPage || "") !== String(drawersPageUrl))
+                navigationView.push(drawersPageUrl)
         } else if (target === "plugins") {
-            navigateTo("plugins")
-        } else if (target === "appearance") {
-            navigateTo("appearance")
+            if (String(navigationView.currentPage || "") !== String(pluginsPageUrl))
+                navigationView.push(pluginsPageUrl)
         } else {
             openDrawerDetail(target)
         }
         Qt.callLater(function() {
+            win.lastVisitedPage = String(navigationView.currentPage || "")
             win.suppressPageToast = false
         })
     }
@@ -756,17 +543,21 @@ FluentWindow {
             reclaimTimer.stop()
             syncGlobalFont()
             suppressPageToast = true
-            _markVisited(currentRoute)
             refreshRows()
             if (initialCardId !== "") {
                 _consumeInitialTarget()
             }
             Qt.callLater(function() {
+                win.lastVisitedPage = String(navigationView.currentPage || "")
                 win.suppressPageToast = false
                 ctrl.checkExternalChanges()
             })
         } else {
+            // 关闭总控后重置推栈标志并释放隐藏窗口的组件缓存与 GPU 离屏纹理（避免隐藏态动画卡住 pushInProgress）
             suppressPageToast = true
+            navigationView.pushInProgress = false
+            reclaimTimer.fullReclaim = true
+            reclaimTimer.interval = 500
             reclaimTimer.restart()
         }
     }

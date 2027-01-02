@@ -1,25 +1,24 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Basic as QQC
 import QtQuick.Layouts
 import QtQuick.Window
 import RinUI
 import DeskDrawerUI
 
-// 独立「外观」页面：主题/语言/字体/显示布局 + 抽屉透明度与配色（3 组精选预设 + RGB 彩色滑块与实时预览）+ 逐抽屉背景图裁剪
+// 独立「外观」页面：主题/字体/显示布局 + 抽屉透明度与配色（预设 + HSV 颜色轮盘 + RGB 滑块）+ 逐抽屉背景图裁剪
 FluentPage {
     id: page
 
     readonly property var hostWin: Window.window
-    readonly property var langKeys: ["auto", "zh_CN", "zh_TW", "ja_JP", "en_US"]
+    property bool syncingColor: false
 
-    // 颜色选择器本地即时状态（拖动滑块时 60fps 本地预览，防抖 60ms 提交控制器避免卡死）
-    property int colorR: 30
-    property int colorG: 30
-    property int colorB: 46
-    property int liveOpacityPct: Math.round(ctrl.drawerOpacity * 100)
-    property bool draggingRgb: false
-    property bool draggingOpacity: false
+    // 颜色选择器内部状态（HSV + RGB 双向同步）
+    property int colorR: 25
+    property int colorG: 34
+    property int colorB: 49
+    property real colorH: 0.60
+    property real colorS: 0.49
+    property real colorV: 0.19
 
     // 裁剪弹窗状态
     property string cropCardId: ""
@@ -42,49 +41,90 @@ FluentPage {
         return "#" + toHex2(r) + toHex2(g) + toHex2(b)
     }
 
-    // 根据有效底色计算感知亮度，实时预览自动深浅字色效果
-    readonly property string liveHex: rgbToHex(colorR, colorG, colorB)
-    readonly property color previewBaseColor: {
-        if (draggingRgb || ctrl.drawerColorPreset === "custom")
-            return Qt.color(liveHex)
-        if (ctrl.effectiveDrawerBaseColor !== "")
-            return Qt.color(ctrl.effectiveDrawerBaseColor)
-        return Qt.color(ctrl.darkTheme ? "#192231" : "#FFFFFF")
-    }
-    readonly property real previewLuminance: 0.299 * previewBaseColor.r + 0.587 * previewBaseColor.g + 0.114 * previewBaseColor.b
-    readonly property bool previewIsDark: previewLuminance < 0.55
-
-    function presetsForGroup(groupName) {
-        const all = ctrl.drawerColorPresets || []
-        const out = []
-        for (let i = 0; i < all.length; ++i) {
-            if (all[i].group === groupName)
-                out.push(all[i])
+    function rgbToHsv(r, g, b) {
+        const rn = r / 255.0
+        const gn = g / 255.0
+        const bn = b / 255.0
+        const maxv = Math.max(rn, gn, bn)
+        const minv = Math.min(rn, gn, bn)
+        const d = maxv - minv
+        let h = 0
+        if (d > 1e-6) {
+            if (maxv === rn)
+                h = ((gn - bn) / d) % 6
+            else if (maxv === gn)
+                h = (bn - rn) / d + 2
+            else
+                h = (rn - gn) / d + 4
+            h /= 6
+            if (h < 0)
+                h += 1
         }
-        return out
+        const s = maxv > 1e-6 ? (d / maxv) : 0
+        return { h: h, s: s, v: maxv }
+    }
+
+    function hsvToRgb(h, s, v) {
+        const i = Math.floor(h * 6)
+        const f = h * 6 - i
+        const p = v * (1 - s)
+        const q = v * (1 - f * s)
+        const t = v * (1 - (1 - f) * s)
+        let rn = 0, gn = 0, bn = 0
+        switch (i % 6) {
+        case 0: rn = v; gn = t; bn = p; break
+        case 1: rn = q; gn = v; bn = p; break
+        case 2: rn = p; gn = v; bn = t; break
+        case 3: rn = p; gn = q; bn = v; break
+        case 4: rn = t; gn = p; bn = v; break
+        default: rn = v; gn = p; bn = q; break
+        }
+        return {
+            r: Math.round(rn * 255),
+            g: Math.round(gn * 255),
+            b: Math.round(bn * 255)
+        }
     }
 
     function syncFromControllerColor() {
-        const hex = (ctrl.drawerColorPreset === "custom"
-            ? ctrl.drawerCustomColor
-            : (ctrl.effectiveDrawerBaseColor || ctrl.drawerCustomColor)) || "#1E1E2E"
+        const hex = ctrl.drawerCustomColor || "#192231"
         const clean = hex.replace("#", "")
         if (clean.length !== 6)
             return
+        syncingColor = true
         colorR = parseInt(clean.slice(0, 2), 16)
         colorG = parseInt(clean.slice(2, 4), 16)
         colorB = parseInt(clean.slice(4, 6), 16)
+        const hsv = rgbToHsv(colorR, colorG, colorB)
+        colorH = hsv.h
+        colorS = hsv.s
+        colorV = hsv.v
+        syncingColor = false
     }
 
-    function scheduleRgbCommit(r, g, b) {
+    function commitRgb(r, g, b) {
+        syncingColor = true
         colorR = Math.max(0, Math.min(255, Math.round(r)))
         colorG = Math.max(0, Math.min(255, Math.round(g)))
         colorB = Math.max(0, Math.min(255, Math.round(b)))
-        rgbCommitTimer.restart()
+        const hsv = rgbToHsv(colorR, colorG, colorB)
+        colorH = hsv.h
+        colorS = hsv.s
+        colorV = hsv.v
+        syncingColor = false
+        ctrl.setDrawerCustomColor(rgbToHex(colorR, colorG, colorB))
     }
 
-    function flushRgbCommit() {
-        rgbCommitTimer.stop()
+    function commitHsv(h, s, v) {
+        syncingColor = true
+        colorH = ((h % 1) + 1) % 1
+        colorS = Math.max(0, Math.min(1, s))
+        colorV = Math.max(0, Math.min(1, v))
+        const rgb = hsvToRgb(colorH, colorS, colorV)
+        colorR = rgb.r
+        colorG = rgb.g
+        colorB = rgb.b
+        syncingColor = false
         ctrl.setDrawerCustomColor(rgbToHex(colorR, colorG, colorB))
     }
 
@@ -102,117 +142,14 @@ FluentPage {
             cropDialogLoader.item.openCropper()
     }
 
-    Timer {
-        id: rgbCommitTimer
-        interval: 60
-        repeat: false
-        onTriggered: ctrl.setDrawerCustomColor(page.rgbToHex(page.colorR, page.colorG, page.colorB))
-    }
-
-    Timer {
-        id: opacityCommitTimer
-        interval: 50
-        repeat: false
-        onTriggered: ctrl.setDrawerOpacity(page.liveOpacityPct / 100.0)
-    }
-
-    Component.onCompleted: {
-        syncFromControllerColor()
-        liveOpacityPct = Math.round(ctrl.drawerOpacity * 100)
-    }
+    Component.onCompleted: syncFromControllerColor()
 
     Connections {
         target: ctrl
         function onAppearanceChanged() {
-            if (!page.draggingRgb && !rgbCommitTimer.running)
-                page.syncFromControllerColor()
-            if (!page.draggingOpacity && !opacityCommitTimer.running)
-                page.liveOpacityPct = Math.round(ctrl.drawerOpacity * 100)
-        }
-        function onBackgroundsChanged() {
             page.bgRefreshTick += 1
-        }
-    }
-
-    // 彩色通道滑块组件（R/G/B 各自拥有专属通道色与丝滑防抖）
-    component ColorChannelSlider: RowLayout {
-        id: chRow
-        property string label: "R"
-        property color channelColor: "#EF4444"
-        property int channelValue: 0
-        signal valueDragged(int val)
-        signal dragFinished(int val)
-
-        Layout.fillWidth: true
-        spacing: 10
-
-        Rectangle {
-            Layout.preferredWidth: 24
-            Layout.preferredHeight: 24
-            radius: 6
-            color: Qt.alpha(chRow.channelColor, 0.18)
-            border.width: 1
-            border.color: Qt.alpha(chRow.channelColor, 0.45)
-
-            Text {
-                anchors.centerIn: parent
-                typography: Typography.Caption
-                font.weight: Font.DemiBold
-                color: chRow.channelColor
-                text: chRow.label
-            }
-        }
-
-        QQC.Slider {
-            id: chSlider
-            Layout.fillWidth: true
-            from: 0
-            to: 255
-            stepSize: 1
-            value: chRow.channelValue
-            live: true
-
-            onMoved: chRow.valueDragged(Math.round(value))
-            onPressedChanged: {
-                page.draggingRgb = pressed
-                if (!pressed)
-                    chRow.dragFinished(Math.round(value))
-            }
-
-            background: Rectangle {
-                x: chSlider.leftPadding
-                y: chSlider.topPadding + chSlider.availableHeight / 2 - height / 2
-                width: chSlider.availableWidth
-                height: 6
-                radius: 3
-                color: Qt.alpha(chRow.channelColor, 0.18)
-
-                Rectangle {
-                    width: chSlider.visualPosition * parent.width
-                    height: parent.height
-                    radius: 3
-                    color: chRow.channelColor
-                }
-            }
-
-            handle: Rectangle {
-                x: chSlider.leftPadding + chSlider.visualPosition * (chSlider.availableWidth - width)
-                y: chSlider.topPadding + chSlider.availableHeight / 2 - height / 2
-                width: chSlider.pressed ? 18 : 16
-                height: chSlider.pressed ? 18 : 16
-                radius: width / 2
-                color: "#FFFFFF"
-                border.width: 3
-                border.color: chRow.channelColor
-            }
-        }
-
-        Text {
-            Layout.preferredWidth: 32
-            horizontalAlignment: Text.AlignRight
-            typography: Typography.Caption
-            color: Theme.currentTheme.colors.textSecondaryColor
-            text: chRow.channelValue
+            if (!page.syncingColor)
+                page.syncFromControllerColor()
         }
     }
 
@@ -238,14 +175,14 @@ FluentPage {
         }
     ]
 
-    // 分组 1：主题、语言、字体与显示布局
+    // 分组 1：主题、字体与显示布局（原通用页外观项拆分至此）
     Column {
         Layout.fillWidth: true
         spacing: 4
 
         Text {
             typography: Typography.BodyStrong
-            text: ctrl.strings["settings.appearance.displaySection"] || "Theme, Language & Display"
+            text: ctrl.strings["settings.appearance.displaySection"] || "Theme, Font & Display"
             bottomPadding: 4
         }
 
@@ -263,25 +200,6 @@ FluentPage {
                 ]
                 currentIndex: Math.max(0, ["auto", "light", "dark"].indexOf(ctrl.theme))
                 onActivated: (index) => ctrl.setTheme(["auto", "light", "dark"][index])
-            }
-        }
-
-        SettingCard {
-            width: parent.width
-            icon.name: "ic_fluent_translate_20_regular"
-            title: ctrl.strings["settings.general.language"] || "Language"
-
-            ScrollComboBox {
-                Layout.preferredWidth: 220
-                model: [
-                    ctrl.strings["settings.language.auto"] || "Auto",
-                    ctrl.strings["settings.language.zh_CN"] || "简体中文",
-                    ctrl.strings["settings.language.zh_TW"] || "繁體中文",
-                    ctrl.strings["settings.language.ja_JP"] || "日本語",
-                    ctrl.strings["settings.language.en_US"] || "English"
-                ]
-                currentIndex: Math.max(0, page.langKeys.indexOf(ctrl.language))
-                onActivated: (index) => ctrl.setLanguage(page.langKeys[index])
             }
         }
 
@@ -332,6 +250,28 @@ FluentPage {
 
         SettingCard {
             width: parent.width
+            icon.name: "ic_fluent_layer_20_regular"
+            title: ctrl.strings["settings.general.zOrder"] || "Window layer"
+            description: ctrl.strings["settings.general.zOrderDesc"] || ""
+
+            ScrollComboBox {
+                Layout.preferredWidth: 220
+                property var zOrderKeys: ["background", "normal", "top"]
+                model: [
+                    ctrl.strings["settings.general.zOrder.background"] || "Desktop background",
+                    ctrl.strings["settings.general.zOrder.normal"] || "Normal window",
+                    ctrl.strings["settings.general.zOrder.top"] || "Always on top"
+                ]
+                currentIndex: Math.max(0, zOrderKeys.indexOf(ctrl.zOrderMode))
+                onActivated: (index) => {
+                    if (index >= 0 && index < zOrderKeys.length)
+                        ctrl.setZOrderMode(zOrderKeys[index])
+                }
+            }
+        }
+
+        SettingCard {
+            width: parent.width
             icon.name: "ic_fluent_desktop_20_regular"
             title: ctrl.strings["settings.general.screen"] || "Display monitor"
             description: ctrl.strings["settings.general.screenDesc"] || ""
@@ -361,7 +301,7 @@ FluentPage {
         }
     }
 
-    // 分组 2：抽屉透明度与颜色（3 组精选护眼/莫兰迪预设 + 彩色 RGB 滑块与实时字色预览）
+    // 分组 2：抽屉透明度与颜色（默认预设 + 自定义 HSV 颜色轮盘 & RGB 滑块）
     Column {
         Layout.fillWidth: true
         spacing: 4
@@ -387,30 +327,20 @@ FluentPage {
                     from: 25
                     to: 100
                     stepSize: 1
-                    value: page.liveOpacityPct
-                    onMoved: {
-                        page.liveOpacityPct = Math.round(value)
-                        opacityCommitTimer.restart()
-                    }
-                    onPressedChanged: {
-                        page.draggingOpacity = pressed
-                        if (!pressed) {
-                            opacityCommitTimer.stop()
-                            ctrl.setDrawerOpacity(page.liveOpacityPct / 100.0)
-                        }
-                    }
+                    value: Math.round(ctrl.drawerOpacity * 100)
+                    onMoved: ctrl.setDrawerOpacity(value / 100.0)
                 }
 
                 Text {
                     Layout.preferredWidth: 44
                     horizontalAlignment: Text.AlignRight
                     typography: Typography.BodyStrong
-                    text: page.liveOpacityPct + "%"
+                    text: Math.round(ctrl.drawerOpacity * 100) + "%"
                 }
             }
         }
 
-        // 预设配色与自定义 RGB 调色卡
+        // 预设配色与自定义颜色选择器卡片
         Frame {
             width: parent.width
             padding: 16
@@ -442,58 +372,77 @@ FluentPage {
                             typography: Typography.Caption
                             color: Theme.currentTheme.colors.textSecondaryColor
                             wrapMode: Text.Wrap
-                            text: ctrl.strings["settings.appearance.colorDesc"] || "Pick a curated eye-friendly palette or customize via RGB sliders; text contrast adjusts automatically"
+                            text: ctrl.strings["settings.appearance.colorDesc"] || "Pick a built-in preset or customize via the color wheel and RGB sliders"
                         }
+                    }
+
+                    // 当前生效色块预览
+                    Rectangle {
+                        Layout.preferredWidth: 56
+                        Layout.preferredHeight: 28
+                        radius: 8
+                        border.width: 1
+                        border.color: Theme.currentTheme.colors.cardBorderColor
+                        color: ctrl.effectiveDrawerBaseColor !== ""
+                            ? Qt.alpha(Qt.color(ctrl.effectiveDrawerBaseColor), ctrl.drawerOpacity)
+                            : Qt.alpha(ctrl.darkTheme ? "#192231" : "#FFFFFF", ctrl.drawerOpacity)
                     }
                 }
 
-                // 顶行：跟随主题 + 自定义
+                // 预设颜色选项行（8 套默认预设 + 自定义）
                 Flow {
                     Layout.fillWidth: true
                     spacing: 8
 
-                    Rectangle {
-                        readonly property bool selected: ctrl.drawerColorPreset === "default"
-                        height: 34
-                        width: followRow.implicitWidth + 20
-                        radius: 8
-                        color: selected
-                            ? Qt.alpha(Theme.currentTheme.colors.primaryColor, 0.16)
-                            : Theme.currentTheme.colors.controlColor
-                        border.width: selected ? 1.5 : 1
-                        border.color: selected
-                            ? Theme.currentTheme.colors.primaryColor
-                            : Theme.currentTheme.colors.cardBorderColor
+                    Repeater {
+                        model: ctrl.drawerColorPresets || []
 
-                        Row {
-                            id: followRow
-                            anchors.centerIn: parent
-                            spacing: 7
+                        delegate: Rectangle {
+                            readonly property bool selected: ctrl.drawerColorPreset === modelData.id
+                            height: 34
+                            width: presetRow.implicitWidth + 20
+                            radius: 8
+                            color: selected
+                                ? Qt.alpha(Theme.currentTheme.colors.primaryColor, 0.16)
+                                : Theme.currentTheme.colors.controlColor
+                            border.width: selected ? 1.5 : 1
+                            border.color: selected
+                                ? Theme.currentTheme.colors.primaryColor
+                                : Theme.currentTheme.colors.cardBorderColor
 
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 14
-                                height: 14
-                                radius: 7
-                                border.width: 1
-                                border.color: Theme.currentTheme.colors.cardBorderColor
-                                color: ctrl.darkTheme ? "#192231" : "#FFFFFF"
+                            Row {
+                                id: presetRow
+                                anchors.centerIn: parent
+                                spacing: 7
+
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 14
+                                    height: 14
+                                    radius: 7
+                                    border.width: 1
+                                    border.color: Theme.currentTheme.colors.cardBorderColor
+                                    color: modelData.color !== ""
+                                        ? modelData.color
+                                        : (ctrl.darkTheme ? "#192231" : "#FFFFFF")
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    typography: Typography.Caption
+                                    text: ctrl.strings["settings.appearance.preset." + modelData.id] || modelData.id
+                                }
                             }
 
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                typography: Typography.Caption
-                                text: ctrl.strings["settings.appearance.preset.default"] || "Follow theme"
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: ctrl.setDrawerColorPreset(modelData.id)
                             }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: ctrl.setDrawerColorPreset("default")
                         }
                     }
 
+                    // 自定义配色按钮
                     Rectangle {
                         readonly property bool selected: ctrl.drawerColorPreset === "custom"
                         height: 34
@@ -519,7 +468,7 @@ FluentPage {
                                 radius: 7
                                 border.width: 1
                                 border.color: Theme.currentTheme.colors.cardBorderColor
-                                color: page.liveHex
+                                color: ctrl.drawerCustomColor || "#192231"
                             }
 
                             Text {
@@ -537,172 +486,193 @@ FluentPage {
                     }
                 }
 
-                // 3 组精选内置配色（浅色护眼 / 深色暗黑 / 低饱和莫兰迪）
-                Repeater {
-                    model: [
-                        { group: "light", key: "settings.appearance.group.light", fallback: "Light / Eye-friendly Minimal" },
-                        { group: "dark", key: "settings.appearance.group.dark", fallback: "Dark / Comfortable Night" },
-                        { group: "morandi", key: "settings.appearance.group.morandi", fallback: "Muted / Morandi Palette" }
-                    ]
-
-                    delegate: ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        Text {
-                            typography: Typography.Caption
-                            color: Theme.currentTheme.colors.textSecondaryColor
-                            text: ctrl.strings[modelData.key] || modelData.fallback
-                        }
-
-                        Flow {
-                            Layout.fillWidth: true
-                            spacing: 8
-
-                            Repeater {
-                                model: page.presetsForGroup(modelData.group)
-
-                                delegate: Rectangle {
-                                    readonly property bool selected: ctrl.drawerColorPreset === modelData.id
-                                    height: 34
-                                    width: chipRow.implicitWidth + 20
-                                    radius: 8
-                                    color: selected
-                                        ? Qt.alpha(Theme.currentTheme.colors.primaryColor, 0.16)
-                                        : Theme.currentTheme.colors.controlColor
-                                    border.width: selected ? 1.5 : 1
-                                    border.color: selected
-                                        ? Theme.currentTheme.colors.primaryColor
-                                        : Theme.currentTheme.colors.cardBorderColor
-
-                                    Row {
-                                        id: chipRow
-                                        anchors.centerIn: parent
-                                        spacing: 7
-
-                                        Rectangle {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: 14
-                                            height: 14
-                                            radius: 7
-                                            border.width: 1
-                                            border.color: Theme.currentTheme.colors.cardBorderColor
-                                            color: modelData.color
-                                        }
-
-                                        Text {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            typography: Typography.Caption
-                                            text: ctrl.strings["settings.appearance.preset." + modelData.id] || modelData.id
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: ctrl.setDrawerColorPreset(modelData.id)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 自定义 RGB 彩色滑块 + 实时抽屉颜色/字色预览
+                // 自定义颜色选择器（HSV 颜色轮盘 + 亮度条 + RGB 滑块 + HEX 输入）
                 Rectangle {
                     Layout.fillWidth: true
-                    implicitHeight: rgbPickerRow.implicitHeight + 28
+                    implicitHeight: pickerRow.implicitHeight + 24
                     radius: 10
                     color: Theme.currentTheme.colors.subtleSecondaryColor
                     border.width: 1
                     border.color: Theme.currentTheme.colors.cardBorderColor
 
                     RowLayout {
-                        id: rgbPickerRow
+                        id: pickerRow
                         anchors.fill: parent
-                        anchors.margins: 14
+                        anchors.margins: 12
                         spacing: 18
 
-                        // 左侧：实时抽屉颜色与自动字色对比预览卡
-                        Rectangle {
-                            Layout.preferredWidth: 164
-                            Layout.preferredHeight: 126
+                        // 左侧：HSV 颜色轮盘
+                        ColumnLayout {
+                            spacing: 8
                             Layout.alignment: Qt.AlignVCenter
-                            radius: 14
-                            color: Qt.alpha(page.previewBaseColor, page.liveOpacityPct / 100.0)
-                            border.width: 1
-                            border.color: page.previewIsDark ? "#33FFFFFF" : "#220F172A"
 
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 12
-                                spacing: 4
+                            Item {
+                                id: wheelBox
+                                Layout.preferredWidth: 156
+                                Layout.preferredHeight: 156
+
+                                Canvas {
+                                    id: colorWheelCanvas
+                                    anchors.fill: parent
+                                    renderTarget: Canvas.Image
+                                    onPaint: {
+                                        const ctx = getContext("2d")
+                                        const w = width
+                                        const h = height
+                                        const cx = w / 2
+                                        const cy = h / 2
+                                        const r = Math.min(cx, cy) - 2
+                                        ctx.clearRect(0, 0, w, h)
+                                        const img = ctx.createImageData(w, h)
+                                        const data = img.data
+                                        const v = page.colorV
+                                        for (let y = 0; y < h; ++y) {
+                                            for (let x = 0; x < w; ++x) {
+                                                const dx = x - cx
+                                                const dy = y - cy
+                                                const dist = Math.sqrt(dx * dx + dy * dy)
+                                                const idx = (y * w + x) * 4
+                                                if (dist <= r) {
+                                                    let angle = Math.atan2(dy, dx) / (2 * Math.PI)
+                                                    if (angle < 0)
+                                                        angle += 1
+                                                    const sat = dist / r
+                                                    const rgb = page.hsvToRgb(angle, sat, Math.max(0.15, v))
+                                                    data[idx] = rgb.r
+                                                    data[idx + 1] = rgb.g
+                                                    data[idx + 2] = rgb.b
+                                                    data[idx + 3] = 255
+                                                } else {
+                                                    data[idx + 3] = 0
+                                                }
+                                            }
+                                        }
+                                        ctx.putImageData(img, 0, 0)
+                                    }
+
+                                    Connections {
+                                        target: page
+                                        function onColorVChanged() { colorWheelCanvas.requestPaint() }
+                                    }
+                                }
+
+                                // 轮盘选色光标
+                                Rectangle {
+                                    readonly property real radiusPx: Math.min(wheelBox.width, wheelBox.height) / 2 - 2
+                                    readonly property real rad: page.colorH * 2 * Math.PI
+                                    x: wheelBox.width / 2 + Math.cos(rad) * page.colorS * radiusPx - width / 2
+                                    y: wheelBox.height / 2 + Math.sin(rad) * page.colorS * radiusPx - height / 2
+                                    width: 14
+                                    height: 14
+                                    radius: 7
+                                    color: ctrl.drawerCustomColor || "#192231"
+                                    border.width: 2
+                                    border.color: "#FFFFFF"
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.CrossCursor
+                                    function pickAt(mx, my) {
+                                        const cx = width / 2
+                                        const cy = height / 2
+                                        const r = Math.min(cx, cy) - 2
+                                        const dx = mx - cx
+                                        const dy = my - cy
+                                        const dist = Math.min(r, Math.sqrt(dx * dx + dy * dy))
+                                        let h = Math.atan2(dy, dx) / (2 * Math.PI)
+                                        if (h < 0)
+                                            h += 1
+                                        const s = r > 0 ? (dist / r) : 0
+                                        page.commitHsv(h, s, Math.max(0.15, page.colorV))
+                                    }
+                                    onPressed: (mouse) => pickAt(mouse.x, mouse.y)
+                                    onPositionChanged: (mouse) => {
+                                        if (pressed)
+                                            pickAt(mouse.x, mouse.y)
+                                    }
+                                }
+                            }
+
+                            // 亮度（V）滑块
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
 
                                 Text {
                                     typography: Typography.Caption
-                                    color: page.previewIsDark ? "#CBD5E1" : "#475569"
-                                    text: ctrl.strings["settings.appearance.colorPreview"] || "Color preview"
+                                    color: Theme.currentTheme.colors.textSecondaryColor
+                                    text: ctrl.strings["settings.appearance.brightness"] || "Brightness"
                                 }
 
-                                Text {
-                                    typography: Typography.BodyStrong
-                                    color: page.previewIsDark ? "#F8FAFC" : "#0F172A"
-                                    text: ctrl.strings["settings.appearance.previewSample"] || "Drawer Text"
-                                }
-
-                                Item { Layout.fillHeight: true }
-
-                                Text {
-                                    typography: Typography.Caption
-                                    font.weight: Font.DemiBold
-                                    color: page.previewIsDark ? "#E2E8F0" : "#1E293B"
-                                    text: page.liveHex + " · " + page.liveOpacityPct + "%"
-                                }
-
-                                Text {
-                                    typography: Typography.Caption
-                                    color: page.previewIsDark ? "#94A3B8" : "#64748B"
-                                    text: "RGB(" + page.colorR + ", " + page.colorG + ", " + page.colorB + ")"
+                                Slider {
+                                    Layout.fillWidth: true
+                                    from: 10
+                                    to: 100
+                                    stepSize: 1
+                                    value: Math.round(page.colorV * 100)
+                                    onMoved: page.commitHsv(page.colorH, page.colorS, value / 100.0)
                                 }
                             }
                         }
 
-                        // 右侧：红/绿/蓝三通道彩色滑块 + HEX 输入
+                        // 右侧：RGB 三通道滑块 + Hex 输入
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignVCenter
                             spacing: 10
 
-                            ColorChannelSlider {
-                                label: "R"
-                                channelColor: "#EF4444"
-                                channelValue: page.colorR
-                                onValueDragged: (v) => page.scheduleRgbCommit(v, page.colorG, page.colorB)
-                                onDragFinished: (v) => {
-                                    page.colorR = v
-                                    page.flushRgbCommit()
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Text { Layout.preferredWidth: 18; typography: Typography.BodyStrong; text: "R" }
+                                Slider {
+                                    Layout.fillWidth: true
+                                    from: 0; to: 255; stepSize: 1
+                                    value: page.colorR
+                                    onMoved: page.commitRgb(value, page.colorG, page.colorB)
+                                }
+                                Text {
+                                    Layout.preferredWidth: 34
+                                    horizontalAlignment: Text.AlignRight
+                                    typography: Typography.Caption
+                                    text: page.colorR
                                 }
                             }
 
-                            ColorChannelSlider {
-                                label: "G"
-                                channelColor: "#22C55E"
-                                channelValue: page.colorG
-                                onValueDragged: (v) => page.scheduleRgbCommit(page.colorR, v, page.colorB)
-                                onDragFinished: (v) => {
-                                    page.colorG = v
-                                    page.flushRgbCommit()
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Text { Layout.preferredWidth: 18; typography: Typography.BodyStrong; text: "G" }
+                                Slider {
+                                    Layout.fillWidth: true
+                                    from: 0; to: 255; stepSize: 1
+                                    value: page.colorG
+                                    onMoved: page.commitRgb(page.colorR, value, page.colorB)
+                                }
+                                Text {
+                                    Layout.preferredWidth: 34
+                                    horizontalAlignment: Text.AlignRight
+                                    typography: Typography.Caption
+                                    text: page.colorG
                                 }
                             }
 
-                            ColorChannelSlider {
-                                label: "B"
-                                channelColor: "#3B82F6"
-                                channelValue: page.colorB
-                                onValueDragged: (v) => page.scheduleRgbCommit(page.colorR, page.colorG, v)
-                                onDragFinished: (v) => {
-                                    page.colorB = v
-                                    page.flushRgbCommit()
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Text { Layout.preferredWidth: 18; typography: Typography.BodyStrong; text: "B" }
+                                Slider {
+                                    Layout.fillWidth: true
+                                    from: 0; to: 255; stepSize: 1
+                                    value: page.colorB
+                                    onMoved: page.commitRgb(page.colorR, page.colorG, value)
+                                }
+                                Text {
+                                    Layout.preferredWidth: 34
+                                    horizontalAlignment: Text.AlignRight
+                                    typography: Typography.Caption
+                                    text: page.colorB
                                 }
                             }
 
@@ -719,8 +689,8 @@ FluentPage {
                                 TextField {
                                     id: hexField
                                     Layout.preferredWidth: 116
-                                    text: page.liveHex
-                                    placeholderText: "#1E1E2E"
+                                    text: ctrl.drawerCustomColor || "#192231"
+                                    placeholderText: "#192231"
                                     onEditingFinished: ctrl.setDrawerCustomColor(text)
                                 }
 

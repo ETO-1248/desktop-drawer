@@ -331,9 +331,9 @@ class PluginInstallerTests(unittest.TestCase):
         self.assertIn("ctrl.safePluginLoading", general_qml)
         self.assertIn("ctrl.setSafePluginLoading", general_qml)
 
-        # 浅色/自定义底色模式下启动器磁贴底色与文字随 surfaceDark 自动适配
-        self.assertIn('tileBg: surfaceDark ?', theme_qml)
-        self.assertIn('tileInk: surfaceDark ? "#F8FAFC" : "#0F172A"', theme_qml)
+        # 浅色模式下启动器磁贴底色与文字不再写死深色
+        self.assertIn('tileBg: dark ? "#F00F172A" : "#EEF1F5F9"', theme_qml)
+        self.assertIn('tileInk: dark ? "#F8FAFC" : "#0F172A"', theme_qml)
 
         # 资讯公告轮换时间仅保留单一 SpinBox，不再出现冗余预设下拉框
         self.assertNotIn("presetIndexFor", news_qml)
