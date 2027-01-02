@@ -15,7 +15,7 @@ Item {
     readonly property color accent: colors ? colors.accent : "#2563EB"
     readonly property color accentSoft: colors ? colors.accentSoft : "#1A2563EB"
     readonly property color surfaceSubtle: colors ? colors.surfaceSubtle : "#F0F4F8FB"
-    readonly property bool darkMode: colors ? colors.dark : false
+    readonly property bool darkMode: colors ? (colors.surfaceDark !== undefined ? colors.surfaceDark : colors.dark) : false
 
     readonly property string overflowMode: bridge ? bridge.activeOverflowMode : "wrap"
     readonly property int fontSize: bridge ? bridge.activeFontSize : 15

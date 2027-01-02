@@ -180,6 +180,7 @@ class DrawerUiController(QObject):
     pluginsChanged = Signal()
     pluginOperationFinished = Signal(bool, str)
     appearanceChanged = Signal()
+    backgroundsChanged = Signal()
 
     # 后台 NTP / 更新线程回到 Qt 主线程的内部信号
     _ntpResultReady = Signal(object)
@@ -971,7 +972,7 @@ class DrawerUiController(QObject):
             }
         else:
             self._disabled_plugins = set()
-        self._z_order_mode = normalize_z_order_mode(settings.get("z_order_mode", "background")).value
+        self._z_order_mode = "background"
         raw_screen = settings.get("target_screen", "")
         self._target_screen = raw_screen.strip() if isinstance(raw_screen, str) else ""
         ch = str(settings.get("update_channel", "release")).strip().lower()
@@ -1504,6 +1505,7 @@ class DrawerUiController(QObject):
         self._drawer_backgrounds[safe_id] = filename
         self._bg_versions[safe_id] = self._bg_versions.get(safe_id, 0) + 1
         self.appearanceChanged.emit()
+        self.backgroundsChanged.emit()
         self._emit_cards()
         self._refresh_dirty()
         return True
@@ -1525,9 +1527,23 @@ class DrawerUiController(QObject):
                     pass
         self._bg_versions[cid] = self._bg_versions.get(cid, 0) + 1
         self.appearanceChanged.emit()
+        self.backgroundsChanged.emit()
         self._emit_cards()
         self._refresh_dirty()
         return True
+
+    @Slot(result=bool)
+    def openLogsFolder(self) -> bool:
+        """在系统文件管理器中打开日志文件夹（目录不存在时自动创建）。"""
+        if self._host is None:
+            return False
+        try:
+            logs_dir = self._host.roots.logs_root
+            logs_dir.mkdir(parents=True, exist_ok=True)
+            return bool(QDesktopServices.openUrl(QUrl.fromLocalFile(str(logs_dir.resolve()))))
+        except Exception as exc:
+            logger.warning("打开日志文件夹失败: %s", exc)
+            return False
 
     @Slot(result=int)
     def deleteLogs(self) -> int:

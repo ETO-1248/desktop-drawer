@@ -24,7 +24,9 @@ class AppearanceTests(unittest.TestCase):
 
     def test_opacity_hex_and_preset_normalization(self) -> None:
         from desktop_drawer.utils.appearance import (
+            DRAWER_COLOR_PRESETS,
             clamp_drawer_opacity,
+            is_dark_hex_color,
             normalize_color_preset,
             normalize_hex_color,
             resolve_drawer_base_color,
@@ -36,11 +38,23 @@ class AppearanceTests(unittest.TestCase):
         self.assertEqual(normalize_hex_color("#abc"), "#AABBCC")
         self.assertEqual(normalize_hex_color("1f2e3d"), "#1F2E3D")
         self.assertEqual(normalize_hex_color("invalid", fallback="#112233"), "#112233")
-        self.assertEqual(normalize_color_preset("ocean"), "ocean")
+        self.assertEqual(len(DRAWER_COLOR_PRESETS), 13)  # default + 12 精选色
+        self.assertEqual(normalize_color_preset("midnight_purple"), "midnight_purple")
         self.assertEqual(normalize_color_preset("unknown"), "default")
         self.assertEqual(resolve_drawer_base_color("default", "#123456"), "")
-        self.assertEqual(resolve_drawer_base_color("ocean", "#123456"), "#0F2942")
+        self.assertEqual(resolve_drawer_base_color("midnight_purple", "#123456"), "#1E1E2E")
+        self.assertEqual(resolve_drawer_base_color("cloud_white", "#123456"), "#F8F9FA")
+        self.assertEqual(resolve_drawer_base_color("oat_milk", "#123456"), "#ECE4DB")
         self.assertEqual(resolve_drawer_base_color("custom", "#3a4b5c"), "#3A4B5C")
+
+        # 感知亮度自动深浅字色判断：深色组 True（配浅字），浅色/莫兰迪组 False（配深字）
+        for hex_dark in ("#121316", "#1E1E2E", "#1B222C", "#242424"):
+            self.assertTrue(is_dark_hex_color(hex_dark), f"{hex_dark} 应判定为深色底")
+        for hex_light in (
+            "#F8F9FA", "#F5F3EF", "#EEF2F6", "#EBF1EE",
+            "#D8E2DC", "#ECE4DB", "#D6CCC2", "#CBD5E1",
+        ):
+            self.assertFalse(is_dark_hex_color(hex_light), f"{hex_light} 应判定为浅色底")
 
     def test_crop_and_save_background_supports_png_jpg_and_rejects_gif(self) -> None:
         from desktop_drawer.utils.appearance import crop_and_save_background
@@ -91,6 +105,7 @@ class AppearanceTests(unittest.TestCase):
                 self.assertEqual(ctrl.drawerOpacity, 0.72)
                 self.assertEqual(ctrl.drawerColorPreset, "custom")
                 self.assertEqual(ctrl.effectiveDrawerBaseColor, "#224466")
+                self.assertEqual(ctrl.zOrderMode, "background")
 
                 self.assertTrue(ctrl.applyDrawerBackgroundCrop("clock", str(src_jpg), 0.1, 0.1, 0.8, 0.8))
                 self.assertIn("clock.png", ctrl.cardBackgroundUrl("clock"))
@@ -116,29 +131,39 @@ class AppearanceTests(unittest.TestCase):
         general_qml = (_QML_ROOT / "settings_pages" / "GeneralPage.qml").read_text(encoding="utf-8")
         appearance_qml = (_QML_ROOT / "settings_pages" / "AppearancePage.qml").read_text(encoding="utf-8")
         card_qml = (_QML_ROOT / "CardShell.qml").read_text(encoding="utf-8")
+        theme_qml = (_QML_ROOT / "UiTheme.qml").read_text(encoding="utf-8")
 
-        # 外观项位于时间与校时下方
+        # 外观项位于时间与校时下方，且总控使用 O(1) 页面缓存池
         self.assertIn("appearancePageUrl", settings_qml)
         self.assertLess(settings_qml.index("timeSyncPageUrl"), settings_qml.index("appearancePageUrl"))
+        self.assertIn("CachedPageSlot", settings_qml)
 
-        # 通用页不再包含外观与语言合并标题或主题/字体选项
-        self.assertIn("settings.general.languageSection", general_qml)
+        # 通用页和外观页都提供语言入口；通用页包含打开日志文件夹按钮
+        self.assertIn("ctrl.setLanguage", general_qml)
+        self.assertIn("ctrl.setLanguage", appearance_qml)
+        self.assertIn("ctrl.openLogsFolder()", general_qml)
         self.assertNotIn("ctrl.setTheme", general_qml)
         self.assertNotIn("ctrl.setAppFont", general_qml)
 
-        # 外观页包含透明度、预设、颜色轮盘、RGB 滑块与裁剪弹窗
+        # 外观页包含透明度、3 组精选配色、彩色 RGB 滑块、颜色预览与裁剪弹窗；不再包含卡顿的 Canvas 轮盘和窗口层级项
         for token in (
             "ctrl.setDrawerOpacity",
             "ctrl.setDrawerColorPreset",
             "ctrl.setDrawerCustomColor",
-            "colorWheelCanvas",
+            "ColorChannelSlider",
+            "rgbCommitTimer",
             "cropDialogLoader",
             "ctrl.applyDrawerBackgroundCrop",
             "ctrl.clearDrawerBackground",
         ):
             self.assertIn(token, appearance_qml, f"AppearancePage.qml 缺少 {token}")
+        self.assertNotIn("colorWheelCanvas", appearance_qml)
+        self.assertNotIn("setZOrderMode", appearance_qml)
 
-        self.assertIn("id: cardBgImage", card_qml)
+        # 抽屉背景图必须使用圆角蒙版；UiTheme 必须具备感知亮度自动深浅字色
+        self.assertIn("cardBgMask", card_qml)
+        self.assertIn("MultiEffect", card_qml)
+        self.assertIn("surfaceDark", theme_qml)
 
 
 if __name__ == "__main__":

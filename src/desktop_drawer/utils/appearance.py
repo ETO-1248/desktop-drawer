@@ -1,6 +1,6 @@
-"""DeskDrawer 抽屉外观预设（透明度、配色方案、自定义 RGB/轮盘颜色）与背景图片裁剪工具。
+"""DeskDrawer 抽屉外观预设（透明度、配色方案、自定义 RGB 颜色）与背景图片裁剪工具。
 
-支持主流图片格式（PNG / JPG / JPEG / WEBP / BMP / GIF）：
+支持主流静态图片格式（PNG / JPG / JPEG / WEBP / BMP）：
 - 优先使用 PySide6 ``QImage`` 裁剪并缩放落盘，零额外运行期依赖；
 - 无 Qt 环境（如纯 Python 单测）自动回退 ``PIL.Image``（若已安装）。
 """
@@ -15,20 +15,28 @@ from typing import Any
 DEFAULT_DRAWER_OPACITY = 0.92
 MIN_DRAWER_OPACITY = 0.25
 MAX_DRAWER_OPACITY = 1.0
-DEFAULT_CUSTOM_COLOR = "#192231"
+DEFAULT_CUSTOM_COLOR = "#1E1E2E"
 
 SUPPORTED_IMAGE_EXTENSIONS: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 
-# 预设配色方案（id -> hex；default 为空串表示跟随深浅主题自适应）
+# 预设配色方案（default 跟随主题；其余分为浅色护眼、深色暗黑、莫兰迪 3 组共 12 色）
 DRAWER_COLOR_PRESETS: tuple[dict[str, str], ...] = (
-    {"id": "default", "color": ""},
-    {"id": "frost", "color": "#F8FAFC"},
-    {"id": "obsidian", "color": "#141B2D"},
-    {"id": "ocean", "color": "#0F2942"},
-    {"id": "forest", "color": "#122E26"},
-    {"id": "amber", "color": "#FFF7ED"},
-    {"id": "rose", "color": "#FDF2F8"},
-    {"id": "lavender", "color": "#1E1B3A"},
+    {"id": "default", "color": "", "group": "default"},
+    # 1. 浅色 / 护眼简约风
+    {"id": "cloud_white", "color": "#F8F9FA", "group": "light"},
+    {"id": "warm_paper", "color": "#F5F3EF", "group": "light"},
+    {"id": "mist_gray", "color": "#EEF2F6", "group": "light"},
+    {"id": "sage_green", "color": "#EBF1EE", "group": "light"},
+    # 2. 深色 / 护眼暗黑风
+    {"id": "obsidian_gray", "color": "#121316", "group": "dark"},
+    {"id": "midnight_purple", "color": "#1E1E2E", "group": "dark"},
+    {"id": "slate_blue", "color": "#1B222C", "group": "dark"},
+    {"id": "soft_charcoal", "color": "#242424", "group": "dark"},
+    # 3. 低饱和 / 氛围感莫兰迪
+    {"id": "ash_mint", "color": "#D8E2DC", "group": "morandi"},
+    {"id": "oat_milk", "color": "#ECE4DB", "group": "morandi"},
+    {"id": "warm_taupe", "color": "#D6CCC2", "group": "morandi"},
+    {"id": "calm_slate", "color": "#CBD5E1", "group": "morandi"},
 )
 
 _PRESET_MAP: dict[str, str] = {item["id"]: item["color"] for item in DRAWER_COLOR_PRESETS}
@@ -54,6 +62,16 @@ def normalize_hex_color(raw: Any, fallback: str = DEFAULT_CUSTOM_COLOR) -> str:
     assert short is not None
     expanded = "".join(ch * 2 for ch in short).upper()
     return f"#{expanded}"
+
+
+def is_dark_hex_color(hex_color: str) -> bool:
+    """根据感知亮度判断十六进制底色属于深色还是浅色（< 0.55 为深色，需配浅色文字）。"""
+    clean = normalize_hex_color(hex_color, fallback="#FFFFFF").lstrip("#")
+    r = int(clean[0:2], 16) / 255.0
+    g = int(clean[2:4], 16) / 255.0
+    b = int(clean[4:6], 16) / 255.0
+    luminance = 0.299 * r + 0.587 * g + 0.114 * b
+    return luminance < 0.55
 
 
 def normalize_color_preset(raw: Any) -> str:

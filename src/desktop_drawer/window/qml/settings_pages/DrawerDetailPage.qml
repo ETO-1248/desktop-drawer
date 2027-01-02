@@ -108,15 +108,7 @@ FluentPage {
         }
     ]
 
-    property bool moduleLoaderReady: false
-
-    Timer {
-        id: moduleLoaderDelay
-        interval: 45
-        repeat: false
-        running: true
-        onTriggered: page.moduleLoaderReady = true
-    }
+    readonly property bool moduleLoaderReady: visible && targetCardId !== ""
 
     // 页面离开栈时立即卸载模块设置子树，避免旧页面控件与离屏纹理滞留内存
     StackView.onRemoved: {
